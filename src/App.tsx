@@ -157,7 +157,7 @@ function Shell({ app, config }: { app: ReturnType<typeof useAppState>; config: A
           ) : null}
 
           {state.view === 'survey' ? (
-            <SurveyView api={estateApi} palette={palette} accent={accent} />
+            <SurveyView api={estateApi} palette={palette} accent={accent} copy={copy} />
           ) : null}
 
           {state.view === 'guided' ? (

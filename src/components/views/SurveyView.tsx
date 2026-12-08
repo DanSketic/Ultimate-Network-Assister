@@ -12,8 +12,10 @@ import {
   type Health,
   type ReachMap,
 } from '@/survey/reach';
+import type { CopyApi } from '@/state/useAppState';
 import type { EstateApi } from '@/state/useEstate';
 import { Dot, Pill, ViewHeading } from '../ui';
+import { UnifiMcpPanel } from './UnifiMcpPanel';
 
 /** Product names, deliberately untranslated. */
 const KIND_LABELS: Record<ProfileKind, string> = {
@@ -158,10 +160,12 @@ export function SurveyView({
   api,
   palette,
   accent,
+  copy,
 }: {
   api: EstateApi;
   palette: Palette;
   accent: string;
+  copy: CopyApi;
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [selected, setSelected] = useState<string[]>([]);
@@ -608,6 +612,10 @@ export function SurveyView({
                   </div>
 
                   <ReachLines profile={p} reach={api.reach} palette={palette} t={t} />
+
+                  {p.kind === 'unifi' ? (
+                    <UnifiMcpPanel profile={p} palette={palette} copy={copy} />
+                  ) : null}
 
                   {sshEdit?.id === p.id ? (
                     <div

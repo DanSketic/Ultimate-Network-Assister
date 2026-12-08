@@ -573,6 +573,66 @@ export const en: Dict = {
     sources: 'Survey sources',
   },
 
+  mcp: {
+    title: 'Connect an AI assistant (MCP)',
+    open: 'Set up',
+    close: 'Close',
+    intro:
+      'Through MCP an AI assistant (Claude Code or Claude Desktop) can ask the controller directly: which device is offline, who is on the guest network, what a firewall rule does. The app does not run it; it only puts the settings together from this profile.',
+    server: (version: string) =>
+      `Server: unifi-network-mcp ${version}. A community project, not published by Ubiquiti; it talks to your console directly, not through the cloud.`,
+    source: 'Source and documentation',
+    blocked: {
+      notUnifi: 'This server reads UniFi Network controllers only.',
+      noCertificate:
+        'Accept this profile’s certificate first. The assistant is pinned to that certificate; without it, it could only connect unverified, and that is not something we set up.',
+      noAddress: 'The host and port cannot be read from the profile’s address.',
+      noUsername: 'Enter the local account’s name below.',
+    },
+    pinned: (fp: string) => `Certificate pinned: ${fp}`,
+    stepAccess: 'What the assistant may do',
+    accessRead: 'Read only',
+    accessReadHint: 'It can look, but change nothing.',
+    accessConfirm: 'Changes with confirmation',
+    accessConfirmHint:
+      'It can create and change things (a VLAN, a port profile, a firewall rule), but every change is shown first and carried out only once you approve it.',
+    deleteNever:
+      'It cannot delete, block or reboot in either mode: none of those is undone by the next step, so they are switched off on the server.',
+    stepAccount: 'A local account on the controller',
+    accountHint:
+      'It needs a local administrator account in UniFi, without two-factor sign-in — not your Ubiquiti (SSO) account. Give it an account of its own, for example “ai-assistant”, so it can be switched off at any time.',
+    apiKeyNote:
+      'This profile reads with an API key. A key is not enough to change anything; that needs the local account above.',
+    username: 'Local account name',
+    stepUv: 'Install uv',
+    uvFound: (path: string) => `Found: ${path}`,
+    uvMissing:
+      'uv is not installed. It runs the server and fetches the Python version it needs by itself. One command installs it, in PowerShell:',
+    uvRecheck: 'Look again',
+    stepPassword: 'The password, in a file only your account can read',
+    passwordHint:
+      'Run this line in your own PowerShell. It asks for the password without showing it, writes it to a file, and makes the file readable by your Windows account only. The app never sees the password.',
+    passwordPrompt: 'Password of the UniFi local account',
+    passwordFile: 'Password file',
+    stepClient: 'Connect it to the assistant',
+    claudeCode: 'Claude Code',
+    claudeDesktop: 'Claude Desktop',
+    codeHint:
+      'In Claude Code, enter these two commands one after the other. After the install a settings window opens; these go in its fields:',
+    field: 'Field',
+    value: 'Value',
+    desktopHint: (path: string) =>
+      `Put this block in Claude Desktop’s settings file (${path}). If the file does not exist yet, this is all of it; if it already has “mcpServers”, copy only the “unifi-network” part across.`,
+    restart: 'Then restart the assistant so it loads the server.',
+    stepTry: 'Try it',
+    tryHint: 'Ask it something harmless, for example:',
+    tryPrompts: [
+      'Which devices are on my UniFi network, and is any of them offline?',
+      'Which client is on the guest network?',
+      'Look over my firewall rules: are any of them conflicting or redundant?',
+    ],
+    copy: 'Copy',
+  },
   survey: {
     title: 'Survey',
     subtitle:

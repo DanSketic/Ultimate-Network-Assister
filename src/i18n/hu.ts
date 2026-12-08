@@ -593,6 +593,66 @@ export const hu = {
     sources: 'Felmérési források',
   },
 
+  mcp: {
+    title: 'AI-asszisztens bekötése (MCP)',
+    open: 'Beállítás',
+    close: 'Bezárás',
+    intro:
+      'Az MCP-n keresztül egy AI-asszisztens (Claude Code vagy Claude Desktop) közvetlenül kérdezheti a kontrollert: melyik eszköz offline, ki van a vendéghálón, mit csinál egy tűzfalszabály. Az app ehhez nem fut, csak összerakja a beállítást ebből a profilból.',
+    server: (version: string) =>
+      `Szerver: unifi-network-mcp ${version}. Közösségi projekt, nem a Ubiquiti adja ki; közvetlenül a konzolodhoz beszél, felhőn keresztül nem.`,
+    source: 'Forrás és dokumentáció',
+    blocked: {
+      notUnifi: 'Ez a szerver csak UniFi Network kontrollert olvas.',
+      noCertificate:
+        'Előbb fogadd el ennek a profilnak a tanúsítványát. Az asszisztens ahhoz a tanúsítványhoz lesz kötve; enélkül csak ellenőrzés nélkül kapcsolódhatna, és azt nem állítjuk be.',
+      noAddress: 'A profil címéből nem olvasható ki a gép és a port.',
+      noUsername: 'Add meg a helyi fiók nevét lent.',
+    },
+    pinned: (fp: string) => `Tanúsítvány rögzítve: ${fp}`,
+    stepAccess: 'Mit tehet az asszisztens',
+    accessRead: 'Csak olvasás',
+    accessReadHint: 'Lekérdez, de semmit nem módosít.',
+    accessConfirm: 'Írás megerősítéssel',
+    accessConfirmHint:
+      'Létrehozhat és módosíthat (például VLAN-t, port-profilt, tűzfalszabályt), de minden változtatást előbb megmutat, és csak a jóváhagyásod után hajt végre.',
+    deleteNever:
+      'Törölni, letiltani, újraindítani egyik módban sem tud: ezek nem vonhatók vissza a következő lépéssel, ezért a szerveren ki vannak kapcsolva.',
+    stepAccount: 'Helyi fiók a kontrolleren',
+    accountHint:
+      'Kell egy helyi rendszergazda-fiók a UniFi-ban, kétlépcsős azonosítás nélkül — nem a Ubiquiti (SSO) fiókod. Érdemes külön fiókot nyitni neki, például „ai-asszisztens” néven, hogy bármikor letiltható legyen.',
+    apiKeyNote:
+      'Ez a profil API-kulccsal olvas. A kulcs változtatásra nem elég, ehhez a fenti helyi fiók kell.',
+    username: 'Helyi fiók neve',
+    stepUv: 'uv telepítése',
+    uvFound: (path: string) => `Megvan: ${path}`,
+    uvMissing:
+      'Az uv nincs telepítve. Ez futtatja a szervert, és a szükséges Python-verziót is magától letölti. Telepítés egy paranccsal, PowerShellben:',
+    uvRecheck: 'Újra megnézem',
+    stepPassword: 'A jelszó fájlba, csak a te fiókodnak',
+    passwordHint:
+      'Futtasd ezt a sort a saját PowerShelledben. Csillagokkal kéri a jelszót, egy fájlba írja, és a fájlt csak a te Windows-fiókod olvashatja. Az app a jelszót egyszer sem látja.',
+    passwordPrompt: 'A UniFi helyi fiók jelszava',
+    passwordFile: 'Jelszófájl',
+    stepClient: 'Bekötés az asszisztensbe',
+    claudeCode: 'Claude Code',
+    claudeDesktop: 'Claude Desktop',
+    codeHint:
+      'Claude Code-ban írd be egymás után ezt a két parancsot. A telepítés után megnyílik a beállító ablak; a mezőkbe ezek kerülnek:',
+    field: 'Mező',
+    value: 'Érték',
+    desktopHint: (path: string) =>
+      `Ezt a blokkot tedd a Claude Desktop beállítófájljába (${path}). Ha a fájl még nem létezik, ez lesz a teljes tartalma; ha már van benne „mcpServers”, csak a „unifi-network” részt másold át.`,
+    restart: 'Utána indítsd újra az asszisztenst, hogy betöltse a szervert.',
+    stepTry: 'Próba',
+    tryHint: 'Kérj tőle valami ártalmatlant, például:',
+    tryPrompts: [
+      'Milyen eszközök vannak a UniFi hálózatomon, és van-e köztük offline?',
+      'Melyik kliens van a vendéghálón?',
+      'Nézd át a tűzfalszabályaimat: van köztük ütköző vagy felesleges?',
+    ],
+    copy: 'Másolás',
+  },
   survey: {
     title: 'Felmérés',
     subtitle:

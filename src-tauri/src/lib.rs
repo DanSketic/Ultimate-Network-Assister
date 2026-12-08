@@ -504,6 +504,66 @@ async fn check_reach(host: String, port: u16, timeout_ms: u64) -> Result<Reach, 
     })
 }
 
+/* -------------------------------------------------------------------- mcp */
+
+/// What the MCP setup needs to know about this machine.
+///
+/// Read-only: it looks for files and reads two environment variables. Nothing
+/// is created here — the password file is written by the user's own terminal,
+/// so this application never holds the password, not even on its way past.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct McpMachine {
+    uvx: Option<String>,
+    secret_dir: String,
+    desktop_config: String,
+}
+
+/// Finds `uvx`, the launcher the UniFi MCP server runs under.
+///
+/// PATH is not enough on its own: it is read once, when this application
+/// starts, so a uv installed a minute ago is invisible to it. The places the
+/// two documented installers put the binary are therefore checked by name.
+fn find_uvx() -> Option<String> {
+    let exe = if cfg!(windows) { "uvx.exe" } else { "uvx" };
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+        // The standalone installer.
+        dirs.push(std::path::Path::new(&home).join(".local").join("bin"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        // winget's shims.
+        dirs.push(
+            std::path::Path::new(&local)
+                .join("Microsoft")
+                .join("WinGet")
+                .join("Links"),
+        );
+    }
+    dirs.into_iter()
+        .map(|d| d.join(exe))
+        .find(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn mcp_machine() -> McpMachine {
+    let local = std::env::var("LOCALAPPDATA")
+        .or_else(|_| std::env::var("HOME").map(|h| format!("{h}/.local/share")))
+        .unwrap_or_default();
+    let roaming = std::env::var("APPDATA")
+        .or_else(|_| std::env::var("HOME").map(|h| format!("{h}/.config")))
+        .unwrap_or_default();
+    let sep = if cfg!(windows) { '\\' } else { '/' };
+    McpMachine {
+        uvx: find_uvx(),
+        secret_dir: format!("{local}{sep}UniFi-MCP"),
+        desktop_config: format!("{roaming}{sep}Claude{sep}claude_desktop_config.json"),
+    }
+}
+
 /* -------------------------------------------------------------------- ssh */
 
 /// Fetches the host key so the user can compare it against the server.
@@ -1296,6 +1356,7 @@ pub fn run() {
             probe_endpoint,
             probe_ssh_host,
             check_reach,
+            mcp_machine,
             classify_ssh_command,
             run_ssh_command,
             run_survey,

@@ -11,6 +11,33 @@ at each stage rather than what was planned for it.
 
 ---
 
+## [1.13.0] — 2026-12-08
+
+### Added
+
+- **Connecting an AI assistant to a UniFi controller, from the profile that
+  already knows it.** Every UniFi profile on the Survey tab has a panel that
+  walks through setting up the community
+  [unifi-network-mcp](https://github.com/sirkirby/unifi-mcp) server (pinned to
+  0.53.2) for Claude Code or Claude Desktop: what the assistant may do, the
+  local account it signs in with, installing `uv`, storing the password, the
+  client configuration, and a few harmless first questions to try.
+
+  The address, port, site and certificate come from the profile. The server is
+  pinned to the certificate accepted here, and a profile whose certificate has
+  not been accepted gets no configuration at all rather than one that would
+  connect unverified.
+
+  Two levels are offered: read only, or changes with confirmation — every
+  create or update is previewed and waits for a yes. Deleting, blocking,
+  rebooting and revoking are switched off at both levels.
+
+  The password never passes through the application. The panel gives a
+  PowerShell line that asks for it masked and writes it to a file only the
+  current Windows account can read; the server is pointed at the file.
+
+---
+
 ## [1.12.0] — 2026-10-31
 
 ### Fixed

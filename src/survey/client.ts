@@ -9,6 +9,7 @@ import type {
   SnapshotHeader,
   SurveySnapshot,
 } from './model';
+import type { McpMachine } from './mcp';
 
 /*
  * Thin wrappers over the Rust commands.
@@ -91,6 +92,14 @@ export function probeSshHost(
  */
 export function checkReach(host: string, port: number, timeoutMs = 2500): Promise<Reach> {
   return invoke<Reach>('check_reach', { host, port, timeoutMs });
+}
+
+/**
+ * Where uv is and where the MCP setup's files go, read off this machine.
+ * Looks only; creates nothing.
+ */
+export function mcpMachine(): Promise<McpMachine> {
+  return invoke<McpMachine>('mcp_machine');
 }
 
 /** The native policy's verdict on a command, without running it. */

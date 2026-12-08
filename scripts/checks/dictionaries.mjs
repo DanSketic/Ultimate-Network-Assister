@@ -51,7 +51,7 @@ const SHARED = new Set([
   '& policy', 'recovery',
   // Link speeds and product names, written the same either way.
   '10 G', '1 G', '100 M', '10 M', 'UniFi Network', 'Proxmox VE', 'Docker',
-  'Kubernetes',
+  'Kubernetes', 'Claude Code', 'Claude Desktop',
   // A file path and a vendor's own menu items: the Proxmox interface says
   // "Datacenter → Backup → Add" whatever language this one is in.
   '/etc/pve/jobs.cfg · Datacenter → Backup → Add',
