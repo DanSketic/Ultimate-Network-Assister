@@ -11,6 +11,49 @@ at each stage rather than what was planned for it.
 
 ---
 
+## [1.14.0] — 2026-12-16
+
+### Added
+
+- **Adding a server to a UniFi network that stays as it is.** The guided path
+  now starts by asking what you came to do: add a server to the network you
+  have, put the network in order, or both. Until now a UniFi survey always led
+  to the whole-house plan, so somebody who only wanted a Proxmox machine was
+  handed a network re-plan with it.
+
+  On the server path nothing in UniFi is re-planned — no VLANs, no moved ports,
+  no renamed Wi-Fi. The server's address is picked from the survey: one nothing
+  uses today, and outside the DHCP range where there is room, so usually the
+  controller needs no change at all. Around the server's own steps the plan
+  adds what UniFi does need, with the values filled in: which free switch port
+  to use, what to type into the Proxmox installer, narrowing the DHCP range
+  only where the address falls inside it, and afterwards fixed addresses for
+  the server and its machines and, with AdGuard, the network's DNS pointed at
+  it. These are steps for a person to click in UniFi; the application does not
+  write them.
+
+  The survey now reads each network's DHCP range for this. Surveys taken
+  before still load; the step then asks for the range to be checked by hand.
+
+- **A simple view.** The navigation shows the guided path, the overview, the
+  topology, backups and settings. The survey, planner, SSH console, advice and
+  knowledge base are one switch away at the bottom of the rail, and the choice
+  is remembered.
+
+- **Connecting a machine one question at a time.** What kind of machine, where
+  it is — and whether it answers there, checked before any password is asked
+  for — then signing in and the fingerprint. For Proxmox it explains how to make
+  a read-only API token, and offers shell access by default so the plan's
+  commands can run from here. The same wizard opens from the guided walk when
+  the server is not connected yet, and from the survey screen.
+
+### Fixed
+
+- The server-only plan no longer carries the survey's switch ports, which made
+  it refuse to save with "an access port with no network chosen".
+
+---
+
 ## [1.13.0] — 2026-12-08
 
 ### Added

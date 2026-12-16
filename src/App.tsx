@@ -122,7 +122,13 @@ function Shell({ app, config }: { app: ReturnType<typeof useAppState>; config: A
       />
 
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <NavRail view={state.view} accent={accent} onSelect={setView} />
+        <NavRail
+          view={state.view}
+          accent={accent}
+          advanced={state.advanced}
+          onSelect={setView}
+          onAdvanced={(advanced) => patch({ advanced })}
+        />
 
         <main style={{ flex: 1, display: 'flex', minWidth: 0, minHeight: 0 }}>
           {state.view === 'topology' ? (

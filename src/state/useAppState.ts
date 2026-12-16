@@ -19,6 +19,8 @@ export interface AppState {
   themePref: ThemePref;
   /** Interface language choice; `auto` follows the operating system. */
   langPref: LangPref;
+  /** Expert tools shown in the navigation. */
+  advanced: boolean;
   view: ViewId;
   /** Topology sub-view. */
   sub: 'map' | 'policy';
@@ -99,7 +101,7 @@ export function useAppState(config: AppConfig): AppStateApi {
 
   const [state, setState] = useState<AppState>(() => ({
     // A saved choice wins over the configured default.
-    ...loadPrefs({ themePref: config.initialThemePref, langPref: config.initialLangPref }),
+    ...loadPrefs({ themePref: config.initialThemePref, langPref: config.initialLangPref, advanced: false }),
     ...(link.theme ? { themePref: link.theme } : {}),
     ...(link.lang ? { langPref: link.lang } : {}),
     /*
@@ -167,8 +169,8 @@ export function useAppState(config: AppConfig): AppStateApi {
   const lang = resolveLang(state.langPref);
 
   useEffect(() => {
-    savePrefs({ themePref: state.themePref, langPref: state.langPref });
-  }, [state.themePref, state.langPref]);
+    savePrefs({ themePref: state.themePref, langPref: state.langPref, advanced: state.advanced });
+  }, [state.themePref, state.langPref, state.advanced]);
 
   // Assistive technology and the browser's own text handling both read this.
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
 import type { CopyApi } from '@/state/useAppState';
 import type { EstateApi } from '@/state/useEstate';
 import { Dot, Pill, ViewHeading } from '../ui';
+import { ConnectWizard } from './GuidedView';
 import { UnifiMcpPanel } from './UnifiMcpPanel';
 
 /** Product names, deliberately untranslated. */
@@ -168,6 +169,9 @@ export function SurveyView({
   copy: CopyApi;
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  // The same questions the guided path asks, one at a time, for anyone who
+  // would rather be asked than fill in the full form below.
+  const [wizard, setWizard] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // A profile can have two things to accept and two secrets to set — the API
   // endpoint's certificate and the ssh host key — so both are keyed by which.
@@ -344,6 +348,16 @@ export function SurveyView({
         subtitle={t.survey.subtitle}
         right={
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {api.supported && !wizard ? (
+              <button
+                type="button"
+                className="btn-primary"
+                style={vars({ '--btn-bg': accent })}
+                onClick={() => setWizard(true)}
+              >
+                {t.guided.wizard.addMachine}
+              </button>
+            ) : null}
             <Pill color={api.estate.source === 'survey' ? palette.ok : palette.idle}>
               {api.estate.source === 'survey' ? t.survey.liveData : t.survey.demoData}
             </Pill>
@@ -389,6 +403,18 @@ export function SurveyView({
           >
             {t.common.close}
           </button>
+        </div>
+      ) : null}
+
+      {wizard ? (
+        <div style={{ marginBottom: 16, maxWidth: 720 }}>
+          <ConnectWizard
+            estate={api}
+            palette={palette}
+            accent={accent}
+            onDone={() => setWizard(false)}
+            onCancel={() => setWizard(false)}
+          />
         </div>
       ) : null}
 

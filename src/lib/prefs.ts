@@ -11,6 +11,13 @@ import type { ThemePref } from './palette';
 export interface Prefs {
   themePref: ThemePref;
   langPref: LangPref;
+  /**
+   * Whether the expert tools are in the navigation. Off unless chosen: the
+   * person the application is for needs the guided path, the map, the
+   * overview and the backups, and ten menu items of equal weight told them
+   * that everything was equally theirs to understand.
+   */
+  advanced: boolean;
 }
 
 const KEY = 'una.prefs.v1';
@@ -32,6 +39,7 @@ export function loadPrefs(fallback: Prefs): Prefs {
       langPref: LANG_VALUES.includes(parsed.langPref as LangPref)
         ? (parsed.langPref as LangPref)
         : fallback.langPref,
+      advanced: typeof parsed.advanced === 'boolean' ? parsed.advanced : fallback.advanced,
     };
   } catch {
     return fallback;

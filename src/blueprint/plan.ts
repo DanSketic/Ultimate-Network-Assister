@@ -515,6 +515,131 @@ const BUILDERS: Record<string, StepBuilder> = {
     ];
   },
 
+  /*
+   * A server joining a UniFi network that is otherwise left as it is.
+   *
+   * Everything the controller needs for it, said in the controller's own
+   * screens and with the values filled in: which port, what to type into the
+   * installer, whether the DHCP range has to make room. Nothing here is
+   * written by the application — these are a handful of fields a person sets
+   * once, and the exact values are the part they could not have known.
+   */
+  'unifi-prep': (r, p) => {
+    const j = joinFacts(r);
+    const steps: DraftStep[] = [];
+    if (j.fresh) {
+      steps.push({
+        id: 'port',
+        title: p.join.portTitle,
+        detail: j.port ? p.join.portDetail(j.port.device, j.port.idx) : p.join.portDetailAny,
+        requested: 'manual',
+        risk: 'low',
+        minutes: 5,
+        actions: [
+          ui(p.join.portLabel, j.port ? p.join.portBody(j.port.device, j.port.idx, j.lan) : p.join.portBodyAny(j.lan)),
+        ],
+        verification: p.join.portVerify,
+      });
+      steps.push({
+        id: 'install',
+        requires: ['port'],
+        title: p.join.installTitle,
+        detail: p.join.installDetail,
+        requested: 'manual',
+        risk: 'high',
+        minutes: 30,
+        requiresLocalConsole: true,
+        actions: [
+          {
+            kind: 'ui',
+            label: p.join.installLabel,
+            body: p.join.installBody(j.hostName, `${j.host}/24`, j.gateway),
+            target: 'host',
+            // The installer erases the disk it is pointed at.
+            destructive: true,
+          },
+        ],
+        verification: p.join.installVerify(j.host),
+      });
+    }
+    if (j.pool) {
+      if (j.hostByte >= j.pool.start && j.hostByte <= j.pool.stop) {
+        const start = j.hostByte + 1;
+        steps.push({
+          id: 'dhcp',
+          title: p.join.poolTitle,
+          detail: p.join.poolDetail(j.host, `${j.base}.${j.pool.start}`, `${j.base}.${j.pool.stop}`),
+          requested: 'manual',
+          risk: 'low',
+          minutes: 5,
+          actions: [ui(p.join.poolLabel, p.join.poolBody(j.lan, `${j.base}.${start}`, `${j.base}.${j.pool.stop}`))],
+          verification: p.join.poolVerify(j.host),
+        });
+      }
+    } else {
+      steps.push({
+        id: 'dhcp',
+        title: p.join.poolUnknownTitle,
+        detail: p.join.poolUnknownDetail(j.host),
+        requested: 'manual',
+        risk: 'low',
+        minutes: 5,
+        actions: [ui(p.join.poolLabel, p.join.poolUnknownBody(j.lan, j.host))],
+        verification: p.join.poolVerify(j.host),
+      });
+    }
+    return steps;
+  },
+
+  'unifi-finish': (r, p) => {
+    const j = joinFacts(r);
+    const steps: DraftStep[] = [
+      {
+        id: 'reserve',
+        requires: ['pve-base.repos'],
+        title: p.join.reserveTitle(j.hostName),
+        detail: p.join.reserveDetail,
+        requested: 'manual',
+        risk: 'low',
+        minutes: 5,
+        actions: [ui(p.join.reserveLabel, p.join.reserveBody(j.hostName, j.host))],
+        verification: p.join.reserveVerify(j.hostName),
+      },
+    ];
+    if (r.guests.length > 0) {
+      steps.push({
+        id: 'guests',
+        // Only machines the plan builds have a step to wait for; the rest
+        // are described in their module and reserved whenever they appear.
+        requires: r.guests
+          .filter((g) => GUEST_MODULES.includes(g.moduleId))
+          .map((g) => `${g.moduleId}.guest-${g.vmid}`),
+        title: p.join.guestsTitle(r.guests.length),
+        detail: p.join.guestsDetail,
+        requested: 'manual',
+        risk: 'low',
+        minutes: 5 * r.guests.length,
+        actions: r.guests.map((g) => ui(g.name, p.join.guestsBody(slug(g.name), g.vmid))),
+        verification: p.join.guestsVerify,
+      });
+    }
+    const adguard = r.guests.find((g) => g.moduleId === 'adguard');
+    if (adguard) {
+      steps.push({
+        id: 'dns',
+        requires: ['guests'],
+        title: p.join.dnsTitle,
+        detail: p.join.dnsDetail,
+        requested: 'manual',
+        risk: 'medium',
+        minutes: 10,
+        actions: [ui(p.join.dnsLabel, p.join.dnsBody(j.lan, slug(adguard.name)))],
+        verification: p.join.dnsVerify,
+      });
+    }
+    return steps;
+  },
+
   'gateway-hardening': (r, p) => {
     const mode = String(r.blueprint.params['idsMode'] ?? 'ips');
     return [
@@ -902,6 +1027,33 @@ function trunkBridge(r: ResolvedBlueprint): string {
  * Written per module rather than as one long list, so a guest belongs to the
  * module that introduced it and disappears with it.
  */
+/** What the UniFi steps of a joining server need, read from the blueprint. */
+function joinFacts(r: ResolvedBlueprint) {
+  const params = r.blueprint.params;
+  const num = (id: string, fallback: number) => {
+    const n = Number(params[id]);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const base = `${String(params['ipPrefix'] ?? '192.168')}.${num('lanThird', 1)}`;
+  const hostByte = num('hostByte', 10);
+  const start = num('dhcpStart', 0);
+  const stop = num('dhcpStop', 0);
+  const device = String(params['serverSwitch'] ?? '');
+  const idx = num('serverPort', 0);
+  return {
+    base,
+    hostByte,
+    host: `${base}.${hostByte}`,
+    gateway: `${base}.${num('gatewayHostByte', 1)}`,
+    hostName: String(params['hostName'] ?? 'pve01'),
+    lan: String(params['unifiLan'] ?? '') || 'Default',
+    pool: start > 0 && stop >= start ? { start, stop } : null,
+    port: device && idx > 0 ? { device, idx } : null,
+    // A server already in use is plugged in and installed.
+    fresh: params['storageMode'] !== 'existing',
+  };
+}
+
 function guestSteps(moduleId: string): StepBuilder {
   return (r, p) => {
     const guests = r.guests.filter((g) => g.moduleId === moduleId);
@@ -1207,7 +1359,7 @@ function slug(name: string): string {
  * that introduces a guest gets the steps that build it, and a module that
  * introduces none keeps its review step.
  */
-for (const moduleId of [
+const GUEST_MODULES = [
   'adguard',
   'home-assistant',
   'windows-rdp',
@@ -1217,7 +1369,8 @@ for (const moduleId of [
   'media-docker',
   'nextcloud',
   'cloudflare-tunnel',
-]) {
+];
+for (const moduleId of GUEST_MODULES) {
   BUILDERS[moduleId] = guestSteps(moduleId);
 }
 

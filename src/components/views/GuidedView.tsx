@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import type { DryRunReport } from '@/apply/model';
 import { effectiveLevel } from '@/blueprint/automation';
 import {
+  asksGoal,
   blueprintFromAnswers,
   defaultAnswers,
   editedSinceAnswered,
+  goalOf,
   guidedBlueprint,
   HOST_PRESET,
   presetIdFor,
   servicesFor,
+  settleAnswers,
   surveyFacts,
 } from '@/blueprint/interview';
 import type {
   Blueprint,
   InterviewAnswers,
+  InterviewGoal,
   InterviewRemote,
   InterviewServer,
   Plan,
@@ -30,6 +34,7 @@ import type { BlueprintApi } from '@/state/useBlueprints';
 import type { EstateApi } from '@/state/useEstate';
 import { usePlanRunner } from '@/state/usePlanRunner';
 import { useProgress, type ProgressApi } from '@/state/useProgress';
+import { checkReach } from '@/survey/client';
 import type { EndpointProbe, HostKeyProbe, Profile } from '@/survey/model';
 import { StepBody } from '../blueprint/PlanTab';
 import { Meter, Pill, ViewHeading } from '../ui';
@@ -258,7 +263,7 @@ function GuidedFlow({
       <Steps step={step} preview={preview} palette={palette} accent={accent} />
 
       {step === 'connect' ? (
-        <ConnectCard estate={estate} palette={palette} accent={accent} goTo={goTo} />
+        <ConnectWizard estate={estate} palette={palette} accent={accent} goTo={goTo} />
       ) : null}
 
       {step === 'look' ? (
@@ -374,18 +379,20 @@ function WantCard({
     () => surveyFacts(estate.snapshot, estate.profiles),
     [estate.snapshot, estate.profiles],
   );
-  const presetId = presetIdFor(facts);
-  const hostOnly = presetId === HOST_PRESET;
+  // Settled on the way in and on every change, so the questions on screen and
+  // the plan beside them never describe a combination nobody could choose:
+  // a server-only estate has a server, a network-only plan has none.
+  const [answers, setAnswers] = useState<InterviewAnswers>(() =>
+    settleAnswers(guided?.interview?.answers ?? defaultAnswers(facts, t), facts),
+  );
+  const set = (patch: Partial<InterviewAnswers>) =>
+    setAnswers((a) => settleAnswers({ ...a, ...patch }, facts));
 
-  const [answers, setAnswers] = useState<InterviewAnswers>(() => {
-    const kept = guided?.interview?.answers;
-    if (kept) return kept;
-    const fresh = defaultAnswers(facts, t);
-    // A server-only estate has a server by definition; the question left is
-    // whether it is in use yet.
-    return hostOnly && fresh.server === 'none' ? { ...fresh, server: 'existing' } : fresh;
-  });
-  const set = (patch: Partial<InterviewAnswers>) => setAnswers((a) => ({ ...a, ...patch }));
+  const goal = goalOf(answers);
+  const presetId = presetIdFor(facts, goal);
+  const hostOnly = presetId === HOST_PRESET;
+  // A server joining a UniFi network that otherwise stays as it is.
+  const joining = hostOnly && facts.hasUnifi && facts.lan !== null;
   // Networks picked for single ports: part of the plan, not of the answers,
   // so they travel in the ports rather than in the interview record.
   const [portNetworks, setPortNetworks] = useState<Record<string, number>>({});
@@ -446,8 +453,14 @@ function WantCard({
     onSaved();
   };
 
+  const goalChoices: { value: InterviewGoal; label: string; hint: string }[] = [
+    { value: 'server', label: x.goalServer, hint: x.goalServerHint },
+    { value: 'network', label: x.goalNetwork, hint: x.goalNetworkHint },
+    { value: 'both', label: x.goalBoth, hint: x.goalBothHint },
+  ];
+
+  // "No server" is the network-only goal now, asked once at the top.
   const serverChoices: { value: InterviewServer; label: string; hint: string }[] = [
-    ...(hostOnly ? [] : [{ value: 'none' as const, label: x.serverNone, hint: x.serverNoneHint }]),
     { value: 'existing', label: x.serverExisting, hint: x.serverExistingHint },
     { value: 'new', label: x.serverNew, hint: x.serverNewHint },
   ];
@@ -473,6 +486,12 @@ function WantCard({
       <Card wide>
         <Title>{x.title}</Title>
         <Lead>{preview || !estate.snapshot ? x.leadNoSurvey : x.lead}</Lead>
+
+        {asksGoal(facts) ? (
+          <Question title={x.goalTitle}>
+            <Choices value={goal} accent={accent} options={goalChoices} onChange={(g) => set({ goal: g })} />
+          </Question>
+        ) : null}
 
         {!hostOnly ? (
           <Question title={x.homesTitle}>
@@ -563,18 +582,18 @@ function WantCard({
           </Question>
         ) : null}
 
-        <Question title={x.serverTitle}>
-          <Hint>{hostOnly ? x.serverOnlyHint : x.serverHint}</Hint>
-          {facts.hostName ? <Hint>{x.serverSeen(facts.hostName)}</Hint> : null}
-          <Choices
-            value={answers.server}
-            accent={accent}
-            options={serverChoices}
-            onChange={(server) =>
-              set(server === 'none' && answers.remote === 'tunnel' ? { server, remote: 'none' } : { server })
-            }
-          />
-        </Question>
+        {goal !== 'network' ? (
+          <Question title={x.serverTitle}>
+            <Hint>{asksGoal(facts) && goal === 'server' ? x.serverJoinHint : hostOnly ? x.serverOnlyHint : x.serverHint}</Hint>
+            {facts.hostName ? <Hint>{x.serverSeen(facts.hostName)}</Hint> : null}
+            <Choices
+              value={answers.server}
+              accent={accent}
+              options={serverChoices}
+              onChange={(server) => set({ server })}
+            />
+          </Question>
+        ) : null}
 
         {answers.server !== 'none' ? (
           <Question title={x.servicesTitle}>
@@ -736,6 +755,18 @@ function WantCard({
               <Note>{x.previewStorageExisting(String(result.blueprint.params['fastPoolName'] ?? ''))}</Note>
             ) : null}
             {answers.remote === 'vpn' ? <Note>{x.remoteVpnHint}</Note> : null}
+
+            {joining ? (
+              <Note>
+                {x.previewJoin(
+                  `${String(result.blueprint.params['ipPrefix'])}.${String(result.blueprint.params['lanThird'])}.${String(result.blueprint.params['hostByte'])}`,
+                  String(result.blueprint.params['unifiLan'] ?? ''),
+                )}
+                {answers.server === 'new' && facts.freePort
+                  ? ` ${x.previewJoinPort(facts.freePort.device, facts.freePort.idx)}`
+                  : ''}
+              </Note>
+            ) : null}
 
             {result.placed.length > 0 ? <Note>{x.portsPlaced(result.placed.length)}</Note> : null}
 
@@ -996,6 +1027,10 @@ function Walk({
   const [focus, setFocus] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
+  // The server connected from here, where the walk first needs it, rather
+  // than by a trip to the expert screen.
+  const [connecting, setConnecting] = useState(false);
+  const hasServerProfile = estate.profiles.some((p) => p.kind === 'proxmox' && p.fingerprint);
 
   const { done } = progress;
   const byId = useMemo(() => new Map(plan.steps.map((s) => [s.id, s])), [plan]);
@@ -1039,11 +1074,38 @@ function Walk({
           />
         </div>
         {runner.supported && !runner.readyFor('proxmox') && hasCommands ? (
-          <div className="pretty" style={{ fontSize: 11, color: 'var(--text3)', marginTop: 10, lineHeight: 1.55 }}>
-            {w.sshHint}
-          </div>
+          hasServerProfile ? (
+            <div className="pretty" style={{ fontSize: 11, color: 'var(--text3)', marginTop: 10, lineHeight: 1.55 }}>
+              {w.sshHint}
+            </div>
+          ) : !connecting ? (
+            <div style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={vars({ '--btn-bg': accent })}
+                onClick={() => setConnecting(true)}
+              >
+                {t.guided.wizard.connectServer}
+              </button>
+              <span className="pretty" style={{ fontSize: 11, color: 'var(--text3)', lineHeight: 1.55 }}>
+                {t.guided.wizard.sshProxmoxWhy}
+              </span>
+            </div>
+          ) : null
         ) : null}
       </Card>
+
+      {connecting ? (
+        <ConnectWizard
+          estate={estate}
+          palette={palette}
+          accent={accent}
+          kind="proxmox"
+          onDone={() => setConnecting(false)}
+          onCancel={() => setConnecting(false)}
+        />
+      ) : null}
 
       {!current ? (
         <Card>
@@ -1324,57 +1386,72 @@ function CurrentStep({
   );
 }
 
+/** The two kinds of machine the wizard connects. */
+type ProfileKindChoice = 'unifi' | 'proxmox';
+
 /* ------------------------------------------------------------ connecting */
 
 /**
- * Four fields and a fingerprint.
+ * Adding a machine, one question at a time.
  *
- * The expert screen asks for eleven, because a profile can be many things: an
- * API endpoint, an ssh host, both, with a site name and an auth method and a
- * port. Someone connecting for the first time has none of those distinctions in
- * their head, and asking for them is asking them to learn the model before they
- * are allowed to use the application. So: what kind of machine, where, and who
- * you are — everything else takes a sensible default and stays changeable on
- * the screen built for changing it.
+ * The expert screen asks for eleven fields, because a profile can be many
+ * things. Someone connecting for the first time has none of those distinctions
+ * in their head. So the questions come one after the other, each answered
+ * before the next is asked: what kind of machine, where it is — and whether it
+ * answers there, before anybody types a password for an address that was
+ * mistyped — who you are, and then the fingerprint.
  *
  * The certificate step is not skipped, and not made prettier than it is. It is
  * the one moment where a person is being asked to vouch for something they
  * cannot verify from here, and the honest thing is to say so plainly and let
  * them compare it against the machine's own screen. What it does not do is
  * accept on their behalf.
+ *
+ * Used where there is no machine yet, from the walk when the server is not
+ * connected, and from the survey for anyone who would rather be asked.
  */
-function ConnectCard({
+export function ConnectWizard({
   estate,
   palette,
   accent,
   goTo,
+  kind: fixedKind,
+  onDone,
+  onCancel,
 }: {
   estate: EstateApi;
   palette: Palette;
   accent: string;
-  goTo: (view: ViewId) => void;
+  goTo?: (view: ViewId) => void;
+  /** The kind is already known — the walk asks for the server, not "a machine". */
+  kind?: ProfileKindChoice;
+  onDone?: () => void;
+  onCancel?: () => void;
 }) {
   const t = useT();
-  const [kind, setKind] = useState<'unifi' | 'proxmox'>('unifi');
+  const z = t.guided.wizard;
+  const [stage, setStage] = useState<'kind' | 'address' | 'login' | 'done'>(fixedKind ? 'address' : 'kind');
+  const [kind, setKind] = useState<ProfileKindChoice>(fixedKind ?? 'unifi');
   const [address, setAddress] = useState('');
+  const [reach, setReach] = useState<{ up: boolean; message: string; ms: number } | 'checking' | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedLabel, setSavedLabel] = useState('');
+  const [showHow, setShowHow] = useState(false);
 
   /*
-   * Shell access, offered rather than assumed.
+   * Shell access, offered rather than assumed — except on the server, where
+   * the plan's commands are run over it and it is the whole point of
+   * connecting the machine from the walk.
    *
-   * Without it the application reads what the controller says about itself and
-   * stops there, which leaves two things it could otherwise do: read the
-   * ruleset the gateway is actually holding, and read what a narrow Proxmox
-   * token was refused. It also leaves every rule that denies something
-   * unwritable, since the instrument that would confirm the result is missing.
-   * That is worth one sentence and two more fields, and worth nothing at all if
-   * it turns the form into a questionnaire — so it is folded away until asked
-   * for, and the address is reused rather than asked for twice.
+   * For the controller it reads the ruleset the gateway actually holds. That
+   * is worth one sentence and two more fields, and worth nothing at all if it
+   * turns the form into a questionnaire — so there it is folded away until
+   * asked for, and the address is reused rather than asked for twice.
    */
-  const [withSsh, setWithSsh] = useState(false);
+  const [withSsh, setWithSsh] = useState(fixedKind === 'proxmox');
   const [sshUser, setSshUser] = useState('root');
   const [sshPassword, setSshPassword] = useState('');
 
@@ -1392,8 +1469,15 @@ function ConnectCard({
     | null
   >(null);
 
+  const chooseKind = (k: ProfileKindChoice) => {
+    setKind(k);
+    setWithSsh(k === 'proxmox');
+    setUsername(k === 'proxmox' ? 'root@pam!network-assister' : '');
+    setReach(null);
+    setStage('address');
+  };
+
   const ready =
-    address.trim().length > 0 &&
     username.trim().length > 0 &&
     password.length > 0 &&
     (!withSsh || (sshUser.trim().length > 0 && sshPassword.length > 0));
@@ -1418,15 +1502,47 @@ function ConnectCard({
     return `https://${trimmed}${kind === 'proxmox' && !/:\d+$/.test(trimmed) ? ':8006' : ''}`;
   };
 
+  const portOf = (origin: string): number => {
+    const m = /:(\d+)$/.exec(origin.replace(/\/.*$/, '').replace(/^https?:\/\//i, 'x:'));
+    return m ? Number(m[1]) : origin.startsWith('http://') ? 80 : 443;
+  };
+
+  /*
+   * Does anything answer there?
+   *
+   * A connect to the port the survey itself will use, dropped the moment it
+   * opens. Asked before the password, because "wrong address" and "wrong
+   * password" are different problems and somebody new cannot tell them apart
+   * from one error after typing both. In the browser preview nothing can be
+   * reached, so it says so and lets the questions go on.
+   */
+  const check = async () => {
+    setError(null);
+    if (!estate.supported) {
+      setStage('login');
+      return;
+    }
+    setReach('checking');
+    const origin = originOf(address);
+    try {
+      const r = await checkReach(hostOf(address), portOf(origin));
+      setReach(r);
+      if (r.up) setStage('login');
+    } catch (e) {
+      setReach({ up: false, message: String(e), ms: 0 });
+    }
+  };
+
   const connect = async () => {
     setBusy(true);
     setError(null);
     try {
       const baseUrl = originOf(address);
+      const label = kind === 'unifi' ? t.guided.kindUnifi : t.guided.kindProxmox;
       const saved = await estate.saveProfile({
         id: `${kind}-${Date.now().toString(36)}`,
         kind,
-        label: kind === 'unifi' ? t.guided.kindUnifi : t.guided.kindProxmox,
+        label,
         baseUrl,
         username: username.trim(),
         site: '',
@@ -1442,6 +1558,7 @@ function ConnectCard({
         lastRun: null,
       });
       if (!saved) return;
+      setSavedLabel(label);
 
       // The credential goes straight into the operating system's own store;
       // nothing here keeps it, and nothing can read it back.
@@ -1474,6 +1591,11 @@ function ConnectCard({
     }
   };
 
+  const finish = () => {
+    setPending(null);
+    setStage('done');
+  };
+
   const accept = async () => {
     if (!pending) return;
     setBusy(true);
@@ -1484,7 +1606,7 @@ function ConnectCard({
           ...pending.profile,
           sshFingerprint: pending.probe.fingerprint,
         });
-        setPending(null);
+        finish();
         return;
       }
 
@@ -1495,7 +1617,7 @@ function ConnectCard({
       if (!saved) return;
 
       if (!saved.sshEnabled) {
-        setPending(null);
+        finish();
         return;
       }
 
@@ -1510,7 +1632,7 @@ function ConnectCard({
       const probe = await estate.probeSsh(saved.sshHost, saved.sshPort, null);
       if (!probe?.reachable) {
         setError(probe?.message || t.guided.sshUnreachable);
-        setPending(null);
+        finish();
         return;
       }
       setPending({ stage: 'host', profile: saved, probe });
@@ -1519,10 +1641,48 @@ function ConnectCard({
     }
   };
 
+  const kindLabel = kind === 'unifi' ? t.guided.kindUnifi : t.guided.kindProxmox;
+  const steps = fixedKind ? ['address', 'login', 'cert'] : ['kind', 'address', 'login', 'cert'];
+  const at = pending ? 'cert' : stage;
+  const counter =
+    stage === 'done' ? null : (
+      <div style={{ fontSize: 10.5, color: 'var(--text3)', letterSpacing: 0.3, marginBottom: 6 }}>
+        {z.step(steps.indexOf(at) + 1, steps.length)}
+      </div>
+    );
+  const errorLine = error ? (
+    <div className="pretty" style={{ fontSize: 11.5, color: palette.bad, marginTop: 12, lineHeight: 1.55 }}>
+      {error}
+    </div>
+  ) : null;
+
+  if (stage === 'done') {
+    return (
+      <Card>
+        <Title>{z.doneTitle(savedLabel || kindLabel)}</Title>
+        <Lead>{z.doneBody}</Lead>
+        {errorLine}
+        {onDone ? (
+          <Actions>
+            <button
+              type="button"
+              className="btn-primary"
+              style={vars({ '--btn-bg': accent })}
+              onClick={onDone}
+            >
+              {z.doneAction}
+            </button>
+          </Actions>
+        ) : null}
+      </Card>
+    );
+  }
+
   if (pending) {
     const isHost = pending.stage === 'host';
     return (
       <Card>
+        {counter}
         <Title>{isHost ? t.guided.hostTitle : t.guided.certTitle}</Title>
         <Lead>{isHost ? t.guided.hostBody : t.guided.certBody}</Lead>
         <div
@@ -1553,67 +1713,145 @@ function ConnectCard({
             {t.common.cancel}
           </button>
         </Actions>
+        {errorLine}
       </Card>
     );
   }
 
+  const cancel = onCancel ? (
+    <button type="button" className="btn-ghost" onClick={onCancel}>
+      {t.common.cancel}
+    </button>
+  ) : null;
+
+  if (stage === 'kind') {
+    return (
+      <Card>
+        {counter}
+        <Title>{t.guided.connectTitle}</Title>
+        <Lead>{z.kindLead}</Lead>
+        <div style={{ marginTop: 14, maxWidth: 520 }}>
+          <Choices<ProfileKindChoice>
+            value={kind}
+            accent={accent}
+            options={[
+              { value: 'unifi', label: t.guided.kindUnifi, hint: z.kindUnifiHint },
+              { value: 'proxmox', label: t.guided.kindProxmox, hint: z.kindProxmoxHint },
+            ]}
+            onChange={chooseKind}
+          />
+        </div>
+        <Actions>
+          {goTo ? (
+            <button type="button" className="btn-ghost" onClick={() => goTo('survey')}>
+              {t.guided.connectAdvanced}
+            </button>
+          ) : null}
+          {cancel}
+        </Actions>
+      </Card>
+    );
+  }
+
+  if (stage === 'address') {
+    const down = reach && reach !== 'checking' && !reach.up ? reach : null;
+    return (
+      <Card>
+        {counter}
+        <Title>{z.addressTitle(kindLabel)}</Title>
+        <Lead>{t.guided.fieldAddressHint(kind)}</Lead>
+        <div style={{ display: 'grid', gap: 10, marginTop: 14, maxWidth: 420 }}>
+          <Field label={t.guided.fieldAddress}>
+            <input
+              className="input"
+              value={address}
+              autoFocus
+              placeholder={kind === 'unifi' ? '192.168.1.1' : '192.168.1.10'}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setReach(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && address.trim()) void check();
+              }}
+            />
+          </Field>
+        </div>
+        {down ? (
+          <Note color={palette.bad}>
+            {z.reachDown(down.message)} {z.reachDownHint(kind)}
+          </Note>
+        ) : null}
+        <Actions>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!address.trim() || reach === 'checking'}
+            style={vars({ '--btn-bg': accent })}
+            onClick={() => void check()}
+          >
+            {reach === 'checking' ? z.checking : z.check}
+          </button>
+          {down ? (
+            <button type="button" className="btn-ghost" onClick={() => setStage('login')}>
+              {z.continueAnyway}
+            </button>
+          ) : null}
+          {!fixedKind ? (
+            <button type="button" className="btn-ghost" onClick={() => setStage('kind')}>
+              {z.back}
+            </button>
+          ) : null}
+          {cancel}
+        </Actions>
+      </Card>
+    );
+  }
+
+  /* ---- login ---- */
+  const up = reach && reach !== 'checking' && reach.up ? reach : null;
   return (
     <Card>
-      <Title>{t.guided.connectTitle}</Title>
-      <Lead>{t.guided.connectBody}</Lead>
+      {counter}
+      <Title>{z.loginTitle(kindLabel)}</Title>
+      {up ? <Note color={palette.ok}>{z.reachUp(hostOf(address), up.ms)}</Note> : null}
+      {!estate.supported ? <Note>{z.reachPreview}</Note> : null}
 
-      <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-        {(['unifi', 'proxmox'] as const).map((k) => (
+      {kind === 'unifi' ? (
+        <Lead>{z.unifiLogin}</Lead>
+      ) : (
+        <>
+          <Lead>{z.tokenLead}</Lead>
           <button
-            key={k}
             type="button"
-            className="subtab"
-            aria-pressed={kind === k}
-            style={vars({
-              '--tab-bg': kind === k ? 'var(--panel)' : 'transparent',
-              '--tab-fg': kind === k ? 'var(--text)' : 'var(--text2)',
-            })}
-            onClick={() => setKind(k)}
+            className="link"
+            style={{ fontSize: 11.5, marginTop: 8 }}
+            onClick={() => setShowHow((v) => !v)}
           >
-            {k === 'unifi' ? t.guided.kindUnifi : t.guided.kindProxmox}
+            {showHow ? z.tokenHowHide : z.tokenHowShow}
           </button>
-        ))}
-      </div>
+          {showHow ? (
+            <ol className="pretty" style={{ fontSize: 11.5, lineHeight: 1.6, margin: '8px 0 0', paddingLeft: 18, maxWidth: 560 }}>
+              {z.tokenHow(hostOf(address) || '…').map((line) => (
+                <li key={line} style={{ marginBottom: 4 }}>
+                  {line}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </>
+      )}
 
       <div style={{ display: 'grid', gap: 10, marginTop: 14, maxWidth: 420 }}>
-        <Field label={t.guided.fieldAddress} hint={t.guided.fieldAddressHint(kind)}>
-          <input
-            className="input"
-            value={address}
-            placeholder={kind === 'unifi' ? '192.168.1.1' : '192.168.1.10'}
-            onChange={(e) => setAddress(e.target.value)}
-          />
+        <Field label={kind === 'unifi' ? t.guided.fieldUser : z.tokenId} hint={t.guided.fieldUserHint(kind)}>
+          <input className="input" value={username} autoFocus onChange={(e) => setUsername(e.target.value)} />
         </Field>
-        <Field label={t.guided.fieldUser} hint={t.guided.fieldUserHint(kind)}>
-          <input
-            className="input"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </Field>
-        <Field label={t.guided.fieldPassword} hint={t.guided.fieldPasswordHint(kind)}>
-          <input
-            className="input"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
+        <Field label={kind === 'unifi' ? t.guided.fieldPassword : z.tokenSecret} hint={t.guided.fieldPasswordHint(kind)}>
+          <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
       </div>
 
-      <div
-        style={{
-          marginTop: 16,
-          paddingTop: 14,
-          borderTop: '1px solid var(--line)',
-          maxWidth: 420,
-        }}
-      >
+      <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)', maxWidth: 420 }}>
         <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -1622,12 +1860,14 @@ function ConnectCard({
             style={{ marginTop: 2 }}
           />
           <span>
-            <span style={{ fontSize: 12, fontWeight: 500 }}>{t.guided.sshOffer}</span>
+            <span style={{ fontSize: 12, fontWeight: 500 }}>
+              {kind === 'proxmox' ? z.sshProxmoxOffer : t.guided.sshOffer}
+            </span>
             <span
               className="pretty"
               style={{ display: 'block', fontSize: 11, color: 'var(--text3)', marginTop: 3, lineHeight: 1.55 }}
             >
-              {t.guided.sshWhy}
+              {kind === 'proxmox' ? z.sshProxmoxWhy : t.guided.sshWhy}
             </span>
           </span>
         </label>
@@ -1635,13 +1875,9 @@ function ConnectCard({
         {withSsh ? (
           <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
             <Field label={t.guided.sshUser} hint={t.guided.sshUserHint(hostOf(address) || '—')}>
-              <input
-                className="input"
-                value={sshUser}
-                onChange={(e) => setSshUser(e.target.value)}
-              />
+              <input className="input" value={sshUser} onChange={(e) => setSshUser(e.target.value)} />
             </Field>
-            <Field label={t.guided.sshPassword}>
+            <Field label={t.guided.sshPassword} hint={kind === 'proxmox' ? z.sshProxmoxPasswordHint : undefined}>
               <input
                 className="input"
                 type="password"
@@ -1663,16 +1899,13 @@ function ConnectCard({
         >
           {busy ? t.guided.connecting : t.guided.connectAction}
         </button>
-        <button type="button" className="btn-ghost" onClick={() => goTo('survey')}>
-          {t.guided.connectAdvanced}
+        <button type="button" className="btn-ghost" onClick={() => setStage('address')}>
+          {z.back}
         </button>
+        {cancel}
       </Actions>
 
-      {error ? (
-        <div className="pretty" style={{ fontSize: 11.5, color: palette.bad, marginTop: 12 }}>
-          {error}
-        </div>
-      ) : null}
+      {errorLine}
 
       <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 14, lineHeight: 1.6 }}>
         {t.guided.secretNote}

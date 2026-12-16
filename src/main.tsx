@@ -28,7 +28,7 @@ import App from './App';
  * It lives here rather than as an inline script in index.html because the
  * desktop build's CSP allows scripts only from files.
  */
-const stored = loadPrefs({ themePref: 'auto', langPref: 'auto' });
+const stored = loadPrefs({ themePref: 'auto', langPref: 'auto', advanced: false });
 const wanted = deepLink().theme ?? stored.themePref;
 document.documentElement.setAttribute(
   'data-theme',

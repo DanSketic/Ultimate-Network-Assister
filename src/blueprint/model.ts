@@ -151,6 +151,16 @@ export interface Blueprint {
  */
 export type InterviewServer = 'none' | 'existing' | 'new';
 
+/**
+ * What somebody came to do.
+ *
+ * `server` is the case the rest of the interview cannot express on its own:
+ * a UniFi network that works and stays as it is, and a Proxmox machine added
+ * to it. Without it, a UniFi survey always led to the whole-house plan, and a
+ * person who wanted a server was handed a network re-plan with it.
+ */
+export type InterviewGoal = 'server' | 'network' | 'both';
+
 /** How the household is reached from outside, if at all. */
 export type InterviewRemote = 'none' | 'vpn' | 'tunnel';
 
@@ -166,6 +176,11 @@ export type InterviewService = 'home-assistant' | 'adguard' | 'media' | 'nextclo
  * stays editable in the planner for whoever wants to.
  */
 export interface InterviewAnswers {
+  /**
+   * Absent from answers saved before the question existed; those were all
+   * whole-house plans, which is what `goalOf` reads it as.
+   */
+  goal?: InterviewGoal;
   /** One household, or several that must not see each other's devices. */
   homes: 'one' | 'several';
   /** The households' names, when there are several. */

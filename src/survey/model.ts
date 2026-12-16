@@ -392,6 +392,12 @@ export interface UnifiNetwork {
   purpose: string;
   enabled: boolean;
   dhcpEnabled: boolean;
+  /**
+   * The range the DHCP server hands out ("192.168.1.6"). Absent from surveys
+   * taken before it was read, and empty where DHCP is off.
+   */
+  dhcpStart?: string;
+  dhcpStop?: string;
 }
 
 /** A firewall zone and the networks in it. */

@@ -107,7 +107,7 @@ const onServer = (r) =>
 
 /* --------------------------------------------------------- no server */
 
-const flat = answer({ server: 'none' });
+const flat = answer({ goal: 'network', server: 'none' });
 check('no server: resolves without an error', errorsOf(flat).length === 0, errorsOf(flat).join(' | '));
 check('no server: no step in the plan is about a server', onServer(flat).length === 0,
   onServer(flat).map((s) => s.id).join(', '));
@@ -183,10 +183,94 @@ check('server only: guests on the server’s own subnet',
   host.resolved.guests.every((g) => g.ip?.startsWith('10.0.1.')),
   host.resolved.guests.map((g) => g.ip).join(', '));
 
+/* ------------------------------------------ a server joins a UniFi network */
+
+// The case the goal question exists for: a UniFi network that works, a stock
+// DHCP range, a few things already on it, and a Proxmox box still in pieces.
+const joinSnapshot = {
+  ...snapshot,
+  proxmox: null,
+  unifi: {
+    ...snapshot.unifi,
+    networks: [
+      { id: 'n0', name: 'Default', vlan: null, subnet: '10.0.1.1/24', purpose: 'corporate', enabled: true, dhcpEnabled: true, dhcpStart: '10.0.1.6', dhcpStop: '10.0.1.254' },
+    ],
+    devices: [
+      { mac: 'sw', name: 'Switch Lite 8', model: 'USL8LP', kind: 'usw', state: 1, ip: '10.0.1.2', version: '', uptimeSecs: 0, clients: 0, uplinkMac: '', uplinkRemotePort: 0, uplinkLocalPort: 1, radios: [],
+        ports: [
+          { idx: 1, name: 'Port 1', up: true, enabled: true, speed: 1000, fullDuplex: true, poeEnabled: false, poePower: '', portConfId: '', taggedVlanMgmt: 'all', neighbourMac: '', neighbourName: '', neighbourPort: '', isUplink: true },
+          { idx: 2, name: 'Port 2', up: true, enabled: true, speed: 1000, fullDuplex: true, poeEnabled: false, poePower: '', portConfId: '', taggedVlanMgmt: 'all', neighbourMac: '', neighbourName: '', neighbourPort: '', isUplink: false },
+          { idx: 3, name: 'Port 3', up: false, enabled: true, speed: 0, fullDuplex: false, poeEnabled: false, poePower: '', portConfId: '', taggedVlanMgmt: 'all', neighbourMac: '', neighbourName: '', neighbourPort: '', isUplink: false },
+        ] },
+    ],
+    clients: [
+      { mac: 'a', hostname: 'tv', ip: '10.0.1.5', network: 'Default', vlan: null, wired: true, apMac: '', oui: '', switchMac: 'sw', switchPort: 2 },
+      { mac: 'b', hostname: 'phone', ip: '10.0.1.4', network: 'Default', vlan: null, wired: false, apMac: '', oui: '', switchMac: '', switchPort: 0 },
+    ],
+  },
+};
+const joinFacts = surveyFacts(joinSnapshot, []);
+check('join: the DHCP range is read', joinFacts.lan?.pool?.start === 6 && joinFacts.lan?.pool?.stop === 254, JSON.stringify(joinFacts.lan));
+check('join: a dark port that is not the uplink is offered', joinFacts.freePort?.idx === 3, JSON.stringify(joinFacts.freePort));
+
+const joined = answer({ goal: 'server', server: 'new', services: ['adguard', 'home-assistant'] }, joinFacts, joinSnapshot);
+const joinIds = joined.plan.steps.map((s) => s.id);
+const hostAt = Number(joined.blueprint.params['hostByte']);
+check('join: the flat preset is chosen although UniFi is there', joined.blueprint.presetId === 'proxmox-host', joined.blueprint.presetId);
+check('join: resolves without an error', errorsOf(joined).length === 0, errorsOf(joined).join(' | '));
+check('join: the network is not re-planned', joined.resolved.networks.length === 0 && joined.resolved.ssids.length === 0);
+check('join: no port is moved', joined.blueprint.ports.length === 0, String(joined.blueprint.ports.length));
+check('join: the server’s address is free, and outside the DHCP range where there is room',
+  hostAt === 3 && !joinFacts.taken.includes(hostAt), `.${hostAt} taken=${joinFacts.taken}`);
+check('join: so the range needs no change', !joinIds.includes('unifi-prep.dhcp'), joinIds.filter((i) => i.startsWith('unifi')).join(', '));
+check('join: the port step names the free port', joined.plan.steps.find((s) => s.id === 'unifi-prep.port')?.actions[0]?.body.includes('Switch Lite 8, port 3'));
+const installStep = joined.plan.steps.find((s) => s.id === 'unifi-prep.install');
+check('join: the installer gets the exact address', installStep?.actions[0]?.body.includes('10.0.1.3/24') && installStep?.actions[0]?.body.includes('Gateway: 10.0.1.1'));
+check('join: and the installer is a person’s job', installStep?.capability === 'manual' && installStep.actions[0].destructive === true);
+check('join: the server and its machines get reserved, and DNS goes to AdGuard',
+  ['unifi-finish.reserve', 'unifi-finish.guests', 'unifi-finish.dns'].every((id) => joinIds.includes(id)));
+check('join: nothing waits for a step that is not there', dangling(joined).length === 0, dangling(joined).join(', '));
+check('join: the UniFi steps come before and after the server, not inside it',
+  joinIds.indexOf('unifi-prep.install') < joinIds.findIndex((i) => i.startsWith('pve-base.')) &&
+    joinIds.indexOf('unifi-finish.reserve') > joinIds.findIndex((i) => i.startsWith('pve-base.')));
+
+// A range that leaves no room: the address goes inside, and the plan narrows it.
+const tight = { ...joinSnapshot, unifi: { ...joinSnapshot.unifi, networks: [{ ...joinSnapshot.unifi.networks[0], dhcpStart: '10.0.1.2' }] } };
+const tightJoin = answer({ goal: 'server', server: 'new' }, surveyFacts(tight, []), tight);
+const tightAt = Number(tightJoin.blueprint.params['hostByte']);
+const narrow = tightJoin.plan.steps.find((s) => s.id === 'unifi-prep.dhcp');
+check('join, full range: the address is still one nobody uses', tightAt === 10, `.${tightAt}`);
+check('join, full range: the plan narrows the range to start after it',
+  !!narrow && narrow.actions[0].body.includes('10.0.1.11') && narrow.actions[0].body.includes('10.0.1.254'), narrow?.actions[0]?.body);
+
+// A survey from before the range was read: say so, rather than guess.
+const older = { ...joinSnapshot, unifi: { ...joinSnapshot.unifi, networks: [{ id: 'n0', name: 'Default', vlan: null, subnet: '10.0.1.1/24', purpose: 'corporate', enabled: true, dhcpEnabled: true }] } };
+const olderJoin = answer({ goal: 'server', server: 'new' }, surveyFacts(older, []), older);
+check('join, older survey: the range step asks to be checked by hand',
+  olderJoin.plan.steps.find((s) => s.id === 'unifi-prep.dhcp')?.title === t.planText.join.poolUnknownTitle);
+
+// A server already running keeps its address, and is not re-installed.
+const runningJoin = answer({ goal: 'server', server: 'existing' }, facts, snapshot);
+check('join, server in use: keeps the address it has', runningJoin.blueprint.params['hostByte'] === 20, String(runningJoin.blueprint.params['hostByte']));
+check('join, server in use: no port or installer step', !runningJoin.plan.steps.some((s) => s.id === 'unifi-prep.port' || s.id === 'unifi-prep.install'));
+
+// Answers saved before the question existed still mean what they meant.
+const legacy = blueprintFromAnswers({
+  answers: { homes: 'one', homeNames: [], cameras: false, cameraCount: 4, sharedPrinter: false, server: 'existing', services: [], remote: 'none', wifiName: 'Kovacs', guestWifiName: 'Kovacs-Guest' },
+  facts, presets: all, snapshot, t,
+});
+check('saved answers without a goal: still the whole-house plan', legacy.blueprint.presetId === 'multi-household-proxmox-unifi' && legacy.blueprint.interview.answers.goal === 'both');
+const legacyFlat = blueprintFromAnswers({
+  answers: { ...legacy.blueprint.interview.answers, goal: undefined, server: 'none' },
+  facts, presets: all, snapshot, t,
+});
+check('and without a server: still network only', legacyFlat.blueprint.interview.answers.goal === 'network' && onServer(legacyFlat).length === 0);
+check('network only never keeps a server', answer({ goal: 'network', server: 'existing' }).blueprint.interview.answers.server === 'none');
+
 /* ------------------------------------------------------ answering again */
 
 const withPorts = { ...flat.blueprint, ports: [{ id: 'p1', device: 'sw', idx: 3, label: 'Printer', role: 'access', nativeVlan: 0, poe: false }] };
-const again = answer({ server: 'none', cameras: true }, facts, { ...snapshot, unifi: { ...snapshot.unifi } }, withPorts);
+const again = answer({ goal: 'network', server: 'none', cameras: true }, facts, { ...snapshot, unifi: { ...snapshot.unifi } }, withPorts);
 check('answering again keeps the same blueprint', again.blueprint.id === flat.blueprint.id);
 check('and the labels typed onto ports', again.blueprint.ports.some((p) => p.label === 'Printer'));
 check('an answer is recorded with its time', again.blueprint.interview?.answeredAt === again.blueprint.updatedAt);
@@ -233,7 +317,7 @@ const wired = {
   },
 };
 
-const oneHome = answer({ server: 'none' }, facts, wired);
+const oneHome = answer({ goal: 'network', server: 'none' }, facts, wired);
 check(
   'one household: a machine on the default LAN goes onto its network',
   oneHome.placed.length === 1 && oneHome.orphans.length === 0,
@@ -241,7 +325,7 @@ check(
 );
 check('and the plan has no port error left', errorsOf(oneHome).length === 0, errorsOf(oneHome).join(' | '));
 
-const twoHomesAnswers = { server: 'none', homes: 'several', homeNames: ['Fent', 'Lent'] };
+const twoHomesAnswers = { goal: 'network', server: 'none', homes: 'several', homeNames: ['Fent', 'Lent'] };
 const twoHomes = answer(twoHomesAnswers, facts, wired);
 check(
   'several households: which one it belongs to is asked, not guessed',

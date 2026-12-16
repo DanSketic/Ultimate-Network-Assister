@@ -177,6 +177,52 @@ export const en: Dict = {
     hostBody:
       'SSH identifies a machine by a key rather than a certificate, and this is the key it offered. Compare it with what the machine reports about itself — `ssh-keygen -lf` on its host keys, or what its console printed the first time you logged in. Accepting it means a later change of key stops the session instead of being ignored.',
 
+    wizard: {
+      step: (n: number, total: number) => `Step ${n} of ${total}`,
+      kindLead: 'Which machine are we connecting? If you have both, start with UniFi; the other one is added the same way afterwards.',
+      kindUnifiHint: 'The router or Cloud Key UniFi runs on. Through it we see the network.',
+      kindProxmoxHint: 'The server the virtual machines run (or will run) on.',
+      addressTitle: (kind: string) => `Where is your ${kind}?`,
+      check: 'See whether it answers',
+      checking: 'Checking…',
+      reachUp: (host: string, ms: number) => `${host} answers (${ms} ms). On to signing in.`,
+      reachDown: (message: string) => `Nothing answered at this address${message ? ` (${message})` : ''}.`,
+      reachDownHint: (kind: string): string =>
+        kind === 'unifi'
+          ? 'Try it: does UniFi open in a browser at this address? If it does, type here what the browser’s address bar shows.'
+          : 'Try it: does https://address:8006 open in a browser? If the server is not ready yet, finish installing it first.',
+      reachPreview: 'The preview cannot reach machines, so it cannot check whether this one answers.',
+      continueAnyway: 'Go on anyway',
+      back: 'Back',
+      loginTitle: (kind: string) => `Signing in: ${kind}`,
+      unifiLogin:
+        'This needs a local UniFi account, not your ui.com sign-in. In UniFi: Settings → Admins & Users → Add, “Restrict to local access only”. A read-only role is enough for looking.',
+      tokenLead:
+        'Proxmox lets us in with an API token. Think of it as a separate key just for this application: you can revoke it any time, and your password is never needed for it.',
+      tokenHowShow: 'How do I make a token? (2 minutes)',
+      tokenHowHide: 'Hide',
+      tokenHow: (host: string) => [
+        `Open https://${host}:8006 in a browser and sign in as root.`,
+        'On the left: Datacenter → Permissions → API Tokens → Add.',
+        'User: root@pam, Token ID: network-assister. Leave “Privilege Separation” ticked. → Add.',
+        'Copy the “Secret” it shows now: it is never shown again.',
+        'Datacenter → Permissions → Add → API Token Permission. Path: /, API Token: root@pam!network-assister, Role: PVEAuditor. → Add. That lets it read and nothing more.',
+        'Here: the ID is root@pam!network-assister, and the secret is what you copied.',
+      ],
+      tokenId: 'Token ID',
+      tokenSecret: 'Token secret',
+      sshProxmoxOffer: 'Run the plan’s commands from here too (SSH)',
+      sshProxmoxWhy:
+        'That way the steps that set the server up can be run from here. Each one is shown first and only starts once you approve it. Without it, you type the commands on the server yourself.',
+      sshProxmoxPasswordHint: 'The root password you chose when installing Proxmox.',
+      doneTitle: (kind: string) => `Done: ${kind} connected`,
+      doneBody:
+        'The machine is in, and its certificate accepted. Run the survey now and the plan takes into account what it finds on it.',
+      doneAction: 'All right',
+      connectServer: 'Connect the server',
+      addMachine: 'Add a machine step by step',
+    },
+
     lookTitle: 'Now let us see what is there',
     lookBody:
       'Everything this reads is a read. Nothing changes, nothing is written, and what comes back is what your equipment says about itself rather than what it was once configured to be.',
@@ -244,8 +290,16 @@ export const en: Dict = {
       serverHint:
         'A Proxmox machine that runs virtual machines — a smart-home hub, say, or a cloud of your own.',
       serverOnlyHint: 'This is the machine you connected to. The network is left as it is.',
-      serverNone: 'No, just put the network in order',
-      serverNoneHint: 'The plan is about the UniFi side only.',
+      goalTitle: 'What would you like to do?',
+      goalServer: 'Add a server to the network I have',
+      goalServerHint:
+        'Your UniFi network stays as it is. You are only told what to set in UniFi for the server: which port it goes on and the address it gets.',
+      goalNetwork: 'Just put the network in order',
+      goalNetworkHint: 'Separate networks for households, guests and smart devices. No server.',
+      goalBoth: 'Both: the network and the server together',
+      goalBothHint: 'The network re-planned, and the server’s machines on networks of their own.',
+      serverJoinHint:
+        'The server goes onto the network you have now; nothing in UniFi is re-planned. Its address is picked so it clashes with nothing running today.',
       serverExisting: 'Yes, and it is already in use',
       serverExistingHint: 'Its disks are not touched: the new machines go onto the storage it already has.',
       serverNew: 'Yes, and I am building it now',
@@ -297,6 +351,9 @@ export const en: Dict = {
       previewNoNetworks: 'The network is not touched: everything stays on the network you have now, as it is.',
       previewWifi: 'Wi-Fi',
       previewMachines: (n: number) => (n === 1 ? '1 machine on the server' : `${n} machines on the server`),
+      previewJoin: (host: string, lan: string) =>
+        `The server’s address will be ${host}, on the “${lan}” network. In UniFi only what the server needs is set, and the plan shows it step by step.`,
+      previewJoinPort: (device: string, idx: number) => `Port ${idx} of ${device} is a good place to plug it in; nothing is on it now.`,
       previewStorageBuild:
         'The plan builds the storage. That erases disks — the step can only be done by hand, at the machine, and exactly which disk is shown to you first.',
       previewStorageExisting: (store: string) =>
@@ -395,6 +452,10 @@ export const en: Dict = {
     ssh: ['SSH', 'operations'],
     kb: ['Knowledge'],
     settings: ['Settings'],
+    advanced: ['Expert', 'tools'],
+    simple: ['Simple', 'view'],
+    advancedHint: 'Show the expert tools (survey, planner, SSH, advice, knowledge base)',
+    simpleHint: 'Show only the guided setup, overview, topology and backups',
     label: 'Main navigation',
   },
 
@@ -1866,6 +1927,60 @@ export const en: Dict = {
         `The ${name} service has started and is running.`,
         `It answers at: ${where}`,
       ],
+    },
+    join: {
+      portTitle: 'Plugging the server in',
+      portDetail: (device: string, idx: number) =>
+        `According to the survey, nothing is lit on port ${idx} of ${device} right now, so that one will do. If it turns out to be taken (a machine that was switched off, say), any other free port is fine — just not the one connecting the switch to the router.`,
+      portDetailAny:
+        'The survey found no free port. Any switch port with nothing on it will do — just not the one connecting the switch to the router.',
+      portLabel: 'Cable and port',
+      portBody: (device: string, idx: number, lan: string) =>
+        `Plug the server's network cable in here: ${device}, port ${idx}.\nUniFi → Devices → ${device} → Port Manager → port ${idx}: the network (Native VLAN / Network) should be “${lan}”. That is the factory setting, in which case there is nothing to do.`,
+      portBodyAny: (lan: string) =>
+        `Plug the server's network cable into a free switch port.\nUniFi → Devices → the switch → Port Manager → that port: the network (Native VLAN / Network) should be “${lan}”. That is the factory setting.`,
+      portVerify: ['Once the server is on, the switch port lights up and UniFi shows the port as up.'],
+      installTitle: 'Installing Proxmox with this address',
+      installDetail:
+        'The Proxmox installer (started from USB) asks about the network at the end. Type exactly these values there. The installer erases the disk you pick completely: choose the one the system goes on, not one holding data.',
+      installLabel: 'The installer’s network page',
+      installBody: (host: string, cidr: string, gateway: string) =>
+        `Hostname (FQDN): ${host}.home.arpa\nIP Address (CIDR): ${cidr}\nGateway: ${gateway}\nDNS Server: ${gateway}`,
+      installVerify: (address: string) => [
+        `https://${address}:8006 opens in a browser (it will warn about the certificate, which is expected here).`,
+      ],
+      poolTitle: 'Room for the server’s address in UniFi’s DHCP range',
+      poolDetail: (host: string, from: string, to: string) =>
+        `UniFi currently hands out addresses from ${from} to ${to}, and the server’s address (${host}) is inside that range: one day it could give it to a phone. Start the range one address after the server’s. Nobody loses their connection; anything holding a lower address gets a new one at its next renewal.`,
+      poolLabel: 'DHCP range',
+      poolBody: (lan: string, from: string, to: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Range\nStart: ${from}\nStop: ${to}`,
+      poolVerify: (host: string) => [`The network’s DHCP range no longer includes ${host}.`],
+      poolUnknownTitle: 'Keep the server’s address out of UniFi’s DHCP range',
+      poolUnknownDetail: (host: string) =>
+        `This survey did not read UniFi’s DHCP range yet. Have a look: if ${host} falls inside it, start the range one address after it. Run the survey again and this step comes with the exact values.`,
+      poolUnknownBody: (lan: string, host: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Range\n${host} must not fall between the start and the stop.`,
+      reserveTitle: (name: string) => `Reserving ${name}’s address in UniFi`,
+      reserveDetail:
+        'The server uses its address on its own. Named and reserved in UniFi, it also shows up by name in the list, and UniFi never hands that address to anything else, even if someone widens the range later.',
+      reserveLabel: 'Fixed IP',
+      reserveBody: (name: string, host: string) =>
+        `UniFi → Client Devices → find ${host} → Settings\nName: ${name}\nFixed IP Address: on, ${host}`,
+      reserveVerify: (name: string) => [`UniFi’s client list shows the server as “${name}”, with a fixed address.`],
+      guestsTitle: (n: number) => (n === 1 ? 'A fixed address for the machine on the server' : `Fixed addresses for the ${n} machines on the server`),
+      guestsDetail:
+        'The machines on the server get their addresses from UniFi. Reserved, they are always at the same address and show up by name. If you cannot find one by name, Proxmox shows its MAC address under the machine → Hardware → Network Device, and UniFi can search for that too.',
+      guestsBody: (name: string, vmid: number) =>
+        `UniFi → Client Devices → ${name} (${vmid} in Proxmox) → Settings\nFixed IP Address: on, keep the address it has`,
+      guestsVerify: ['Every machine shows up in UniFi’s client list by name, with a fixed address.'],
+      dnsTitle: 'The network’s DNS points at AdGuard',
+      dnsDetail:
+        'AdGuard only filters what is asked of it. So UniFi hands out AdGuard as the DNS server along with the addresses. Phones and computers pick it up the next time they reconnect; turning Wi-Fi off and on is enough.',
+      dnsLabel: 'DNS server',
+      dnsBody: (lan: string, name: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Service Management → DNS Server: Manual\nDNS server 1: ${name}’s fixed address (reserved in the previous step)`,
+      dnsVerify: ['After turning a phone’s Wi-Fi off and on, its requests appear in AdGuard’s query log.'],
     },
     reviewVerify: ['The module’s content has been reviewed and accepted.'],
   },

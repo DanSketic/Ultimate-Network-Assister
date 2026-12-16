@@ -6,6 +6,7 @@ import type {
   BlueprintPreset,
   Household,
   InterviewAnswers,
+  InterviewGoal,
   InterviewService,
   Plan,
   PortAssignment,
@@ -58,6 +59,27 @@ export interface SurveyFacts {
   guestWifiName: string | null;
   /** Services that look already to be running, with the machine they run on. */
   running: Partial<Record<InterviewService, string>>;
+  /**
+   * The untagged network a server joins when the network is left as it is.
+   * Null without a UniFi survey.
+   */
+  lan: {
+    name: string;
+    /** First three octets, e.g. "10.0.1". */
+    base: string;
+    /** The gateway's last octet. */
+    gateway: number;
+    /** Last octets of the DHCP range, where the survey read it. */
+    pool: { start: number; stop: number } | null;
+  } | null;
+  /** Last octets already in use on that network: clients, devices, the gateway. */
+  taken: number[];
+  /**
+   * A switch port with nothing lit on it, for a server not plugged in yet.
+   * A suggestion: a port can be dark because what is on it is switched off,
+   * and the step says so.
+   */
+  freePort: { device: string; idx: number } | null;
 }
 
 const PREFIX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})/;
@@ -122,7 +144,56 @@ export function surveyFacts(snapshot: SurveySnapshot | null, profiles: Profile[]
     }
   }
 
+  /* ---- the network a server would join ---- */
+
+  const lanBase = lanMatch ? `${lanMatch[1]}.${lanMatch[2]}.${lanMatch[3]}` : null;
+  const lastOn = (ip: string): number | null => {
+    if (!lanBase || !ip.startsWith(`${lanBase}.`)) return null;
+    const n = Number(ip.slice(lanBase.length + 1));
+    return Number.isInteger(n) && n >= 0 && n <= 255 ? n : null;
+  };
+  const poolStart = lastOn(lan?.dhcpStart ?? '');
+  const poolStop = lastOn(lan?.dhcpStop ?? '');
+  const gateway = lanMatch ? Number(lanMatch[4]) : 1;
+  const taken = new Set<number>([gateway]);
+  for (const ip of [
+    ...(unifi?.clients ?? []).map((c) => c.ip),
+    ...(unifi?.devices ?? []).map((d) => d.ip),
+    ...(pve?.interfaces ?? []).map((i) => i.address),
+  ]) {
+    const n = lastOn(ip ?? '');
+    if (n !== null) taken.add(n);
+  }
+
+  // A switch first: a gateway's spare port is a port too, but not the one
+  // anybody would think of.
+  const switches = [...(unifi?.devices ?? [])].sort(
+    (a, b) => Number(b.kind === 'usw') - Number(a.kind === 'usw'),
+  );
+  let freePort: SurveyFacts['freePort'] = null;
+  for (const d of switches) {
+    const port = d.ports.find((p) => p.enabled && !p.up && !p.isUplink);
+    if (port) {
+      freePort = { device: d.name || d.model, idx: port.idx };
+      break;
+    }
+  }
+
   return {
+    lan:
+      lan && lanBase
+        ? {
+            name: lan.name,
+            base: lanBase,
+            gateway,
+            pool:
+              lan.dhcpEnabled && poolStart !== null && poolStop !== null && poolStart <= poolStop
+                ? { start: poolStart, stop: poolStop }
+                : null,
+          }
+        : null,
+    taken: [...taken].sort((a, b) => a - b),
+    freePort,
     hasUnifi: unifi !== null || profiles.some((p) => p.kind === 'unifi' && p.fingerprint),
     hasProxmox: pve !== null || profiles.some((p) => p.kind === 'proxmox' && p.fingerprint),
     prefix,
@@ -138,10 +209,72 @@ export function surveyFacts(snapshot: SurveySnapshot | null, profiles: Profile[]
 }
 
 /** Which preset the answers are asked against. */
-export function presetIdFor(facts: SurveyFacts): string {
+export function presetIdFor(facts: SurveyFacts, goal: InterviewGoal = 'both'): string {
+  // A server added to a network that stays as it is: the flat preset, whatever
+  // else the survey found.
+  if (goal === 'server') return HOST_PRESET;
   // A network to plan wins; with only a server there is none to plan. With
   // neither — the browser preview — the home is the one worth showing.
   return facts.hasUnifi || !facts.hasProxmox ? HOME_PRESET : HOST_PRESET;
+}
+
+/**
+ * What the answers set out to do.
+ *
+ * Answers saved before the question was asked have no goal. They were all
+ * whole-house plans, with or without a server, and are read that way.
+ */
+export function goalOf(answers: Pick<InterviewAnswers, 'goal' | 'server'>): InterviewGoal {
+  return answers.goal ?? (answers.server === 'none' ? 'network' : 'both');
+}
+
+/** Whether the goal question is worth asking: only where there is a network to leave alone. */
+export function asksGoal(facts: SurveyFacts): boolean {
+  return presetIdFor(facts) === HOME_PRESET;
+}
+
+/**
+ * The answers made consistent with their goal.
+ *
+ * A network-only plan has no server; a plan with a server has one. The
+ * question that decides it is asked first, and the server question then only
+ * offers what fits — but answers arrive from storage too, and the plan must
+ * never be built from a combination nobody could have chosen.
+ */
+export function settleAnswers(answers: InterviewAnswers, facts: SurveyFacts): InterviewAnswers {
+  const goal = asksGoal(facts) ? goalOf(answers) : 'server';
+  const server =
+    goal === 'network'
+      ? 'none'
+      : answers.server === 'none'
+        ? facts.hasProxmox
+          ? 'existing'
+          : 'new'
+        : answers.server;
+  return {
+    ...answers,
+    goal,
+    server,
+    services: server === 'none' ? [] : answers.services,
+    remote: server === 'none' && answers.remote === 'tunnel' ? 'none' : answers.remote,
+  };
+}
+
+/**
+ * The server's own address on a network that is left as it is.
+ *
+ * Nothing in use, not the gateway, and outside the range the DHCP server hands
+ * out where there is room there — so the controller needs no change at all.
+ * Only where the range covers everything does the address go inside it, and
+ * the plan then has a step that narrows the range.
+ */
+export function hostByteOn(lan: NonNullable<SurveyFacts['lan']>, taken: number[], preferred = 10): number {
+  const used = new Set([...taken, lan.gateway]);
+  const free = Array.from({ length: 253 }, (_, i) => i + 2).filter((b) => !used.has(b));
+  const near = (a: number, b: number) => Math.abs(a - preferred) - Math.abs(b - preferred) || a - b;
+  const pool = lan.pool;
+  const outside = pool ? free.filter((b) => b < pool.start || b > pool.stop) : free;
+  return [...outside].sort(near)[0] ?? [...free].sort(near)[0] ?? preferred;
 }
 
 /** The services a preset can build, in the order they are offered. */
@@ -154,6 +287,7 @@ export function servicesFor(presetId: string): InterviewService[] {
 export function defaultAnswers(facts: SurveyFacts, t: Dict): InterviewAnswers {
   const x = t.guided.want;
   return {
+    goal: facts.hasUnifi || !facts.hasProxmox ? (facts.hasProxmox ? 'both' : 'network') : 'server',
     homes: 'one',
     homeNames: [],
     cameras: false,
@@ -261,9 +395,12 @@ export function blueprintFromAnswers(input: {
   portNetworks?: Record<string, number>;
   now?: Date;
 }): InterviewResult | null {
-  const { answers, facts, presets, snapshot, t, base } = input;
+  const { facts, presets, snapshot, t, base } = input;
+  const answers = settleAnswers(input.answers, facts);
   const portNetworks = input.portNetworks ?? {};
-  const presetId = presetIdFor(facts);
+  const presetId = presetIdFor(facts, goalOf(answers));
+  // A server joining a UniFi network that is otherwise left alone.
+  const joining = presetId === HOST_PRESET && facts.hasUnifi && facts.lan !== null;
   const preset = presets.find((p) => p.id === presetId);
   if (!preset) return null;
 
@@ -297,6 +434,11 @@ export function blueprintFromAnswers(input: {
     if (answers.homes === 'several' && answers.sharedPrinter) enabled.add('shared-printer');
     if (server && answers.remote === 'tunnel') enabled.add('cloudflare-tunnel');
   }
+  // What the controller needs for the server, and nothing else of it.
+  if (joining) {
+    enabled.add('unifi-prep');
+    enabled.add('unifi-finish');
+  }
   // Preset order is handbook order, and only modules the preset has.
   bp.enabledModules = preset.modules.filter((m) => enabled.has(m.id)).map((m) => m.id);
 
@@ -327,6 +469,22 @@ export function blueprintFromAnswers(input: {
     if (prefix) params['ipPrefix'] = prefix;
     if (facts.lanThird !== null) params['lanThird'] = facts.lanThird;
     if (facts.hostByte !== null) params['hostByte'] = facts.hostByte;
+    if (joining && facts.lan) {
+      const lan = facts.lan;
+      // A server already running keeps the address it has; a new one gets a
+      // free one on the network it is joining.
+      const measured = answers.server === 'existing' && facts.hostByte !== null;
+      if (!measured) {
+        params['lanThird'] = Number(lan.base.split('.')[2]);
+        params['hostByte'] = hostByteOn(lan, facts.taken);
+      }
+      params['gatewayHostByte'] = lan.gateway;
+      params['unifiLan'] = lan.name;
+      params['dhcpStart'] = lan.pool?.start ?? 0;
+      params['dhcpStop'] = lan.pool?.stop ?? 0;
+      params['serverSwitch'] = facts.freePort?.device ?? '';
+      params['serverPort'] = facts.freePort?.idx ?? 0;
+    }
     if (facts.hostName) params['hostName'] = facts.hostName;
     const lan = `${String(params['ipPrefix'])}.${String(params['lanThird'])}`;
     for (const def of preset.params) {
@@ -359,7 +517,12 @@ export function blueprintFromAnswers(input: {
    * re-answered, so anything typed onto a port by hand stays.
    */
   const first = resolveBlueprint(bp, preset, t);
-  if (snapshot?.unifi) {
+  if (presetId === HOST_PRESET) {
+    // The flat preset plans no networks, so it has no port layout to keep:
+    // a server joining a network leaves every port as the controller has it,
+    // and a layout from a whole-house plan answered earlier does not follow.
+    bp.ports = [];
+  } else if (snapshot?.unifi) {
     bp.ports = importPortsFromSurvey(snapshot, base?.ports ?? [], first.networks).ports;
   } else if (base) {
     bp.ports = base.ports;

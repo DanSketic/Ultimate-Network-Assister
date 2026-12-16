@@ -187,6 +187,52 @@ export const hu = {
     hostBody:
       'Az SSH nem tanúsítvánnyal, hanem kulccsal azonosít egy gépet — ezt a kulcsot ajánlotta fel. Hasonlítsd össze azzal, amit a gép mond magáról: `ssh-keygen -lf` a saját gazdakulcsain, vagy amit a konzol kiírt, amikor először beléptél. Ha elfogadod, egy későbbi kulcsváltás megállítja a kapcsolatot ahelyett, hogy szó nélkül elmenne.',
 
+    wizard: {
+      step: (n: number, total: number) => `${n}. lépés / ${total}`,
+      kindLead: 'Melyik gépet kötjük be? Ha mindkettő megvan, kezdd a UniFi-val; a másikat utána ugyanígy hozzá tudod adni.',
+      kindUnifiHint: 'A router vagy Cloud Key, amelyiken a UniFi fut. Ezen keresztül látjuk a hálózatot.',
+      kindProxmoxHint: 'A szerver, amelyiken a virtuális gépek futnak (vagy fognak futni).',
+      addressTitle: (kind: string) => `Hol éred el: ${kind}?`,
+      check: 'Megnézem, válaszol-e',
+      checking: 'Nézem…',
+      reachUp: (host: string, ms: number) => `A(z) ${host} válaszol (${ms} ms). Jöhet a belépés.`,
+      reachDown: (message: string) => `Ezen a címen nem válaszolt semmi${message ? ` (${message})` : ''}.`,
+      reachDownHint: (kind: string): string =>
+        kind === 'unifi'
+          ? 'Próbáld ki: megnyílik-e a böngészőben a UniFi ezen a címen? Ha igen, azt a címet írd ide, ami a böngésző címsorában áll.'
+          : 'Próbáld ki: megnyílik-e a böngészőben a https://cím:8006 oldal? Ha a szerver még nincs kész, előbb a telepítést fejezd be.',
+      reachPreview: 'Az előnézet nem éri el a gépeket, ezért itt nem tudom megnézni, válaszol-e.',
+      continueAnyway: 'Mégis tovább',
+      back: 'Vissza',
+      loginTitle: (kind: string) => `Belépés: ${kind}`,
+      unifiLogin:
+        'Egy helyi UniFi-fiók kell hozzá, nem a ui.com-os bejelentkezésed. A UniFi-ban: Settings → Admins & Users → Add, „Restrict to local access only”. Nézelődéshez elég a csak olvasó szerep.',
+      tokenLead:
+        'A Proxmox egy API-tokennel enged be minket. Ez olyan, mint egy külön kulcs csak ennek az alkalmazásnak: bármikor visszavonhatod, és a jelszavadat nem kell megadnod hozzá.',
+      tokenHowShow: 'Hogyan készítek tokent? (2 perc)',
+      tokenHowHide: 'Elrejtés',
+      tokenHow: (host: string) => [
+        `Nyisd meg a böngészőben a https://${host}:8006 oldalt, és lépj be root-ként.`,
+        'Bal oldalt: Datacenter → Permissions → API Tokens → Add.',
+        'User: root@pam, Token ID: network-assister. A „Privilege Separation” maradjon bejelölve. → Add.',
+        'A megjelenő „Secret” értéket másold ki most: többé nem mutatja meg.',
+        'Datacenter → Permissions → Add → API Token Permission. Path: /, API Token: root@pam!network-assister, Role: PVEAuditor. → Add. Ezzel csak olvasni tud.',
+        'Ide: az azonosító root@pam!network-assister, a titok pedig az, amit kimásoltál.',
+      ],
+      tokenId: 'Token azonosító',
+      tokenSecret: 'Token titok (Secret)',
+      sshProxmoxOffer: 'A terv parancsait is innen futtatnám (SSH)',
+      sshProxmoxWhy:
+        'A szerver beállításának lépéseit így innen tudom lefuttatni. Mindegyiket előbb megmutatom, és csak a jóváhagyásoddal indul. Nélküle a parancsokat neked kell begépelned a szerveren.',
+      sshProxmoxPasswordHint: 'A root jelszava, amelyet a Proxmox telepítésekor adtál meg.',
+      doneTitle: (kind: string) => `Kész: a(z) ${kind} bekötve`,
+      doneBody:
+        'A gép bekerült, a tanúsítványa elfogadva. Ha a felmérést most lefuttatod, a terv már azzal számol, amit rajta talál.',
+      doneAction: 'Rendben',
+      connectServer: 'A szerver bekötése',
+      addMachine: 'Új gép hozzáadása lépésenként',
+    },
+
     lookTitle: 'Most nézzük meg, mi van',
     lookBody:
       'Amit itt csinálunk, az csupa olvasás. Semmi nem változik, semmi nem íródik, és ami visszajön, azt a géped mondja magáról — nem azt, aminek valaha beállították.',
@@ -253,8 +299,16 @@ export const hu = {
       serverHint:
         'Egy Proxmox gép, amin virtuális gépek futnak — például egy okosotthon-központ vagy egy saját felhő.',
       serverOnlyHint: 'Ehhez a géphez kapcsolódtál. A hálózatot úgy hagyjuk, ahogy van.',
-      serverNone: 'Nincs, csak a hálózatot rakjuk rendbe',
-      serverNoneHint: 'A terv csak a UniFi-részről szól.',
+      goalTitle: 'Mit szeretnél?',
+      goalServer: 'Szervert adok a meglévő hálózatomhoz',
+      goalServerHint:
+        'A UniFi-hálózatod úgy marad, ahogy van. Csak azt mondjuk meg, mit kell a UniFi-ban beállítani a szerverhez: melyik portra kerül, milyen címet kap.',
+      goalNetwork: 'Csak a hálózatot rakom rendbe',
+      goalNetworkHint: 'Külön hálózat a háztartásoknak, a vendégeknek és az okoseszközöknek. Szerver nélkül.',
+      goalBoth: 'Mindkettőt: a hálózatot és a szervert együtt',
+      goalBothHint: 'A hálózat átszervezése, és a szerver gépei a saját hálózatukon.',
+      serverJoinHint:
+        'A szerver a mostani hálózatodra kerül, a UniFi-ban semmit nem szervezünk át. A címét úgy választom ki, hogy ne ütközzön semmivel, ami most fut.',
       serverExisting: 'Van, és már használom',
       serverExistingHint: 'A lemezeihez nem nyúlunk: az új gépek a meglévő tárhelyére kerülnek.',
       serverNew: 'Van, most rakom össze',
@@ -306,6 +360,9 @@ export const hu = {
       previewNoNetworks: 'A hálózathoz nem nyúlunk: minden a mostani hálózaton marad, ahogy van.',
       previewWifi: 'Wi-Fi',
       previewMachines: (n: number) => (n === 1 ? '1 gép a szerveren' : `${n} gép a szerveren`),
+      previewJoin: (host: string, lan: string) =>
+        `A szerver címe ${host} lesz, a(z) „${lan}” hálózaton. A UniFi-ban csak a szerverhez szükséges beállítások jönnek, a terv lépésenként mutatja őket.`,
+      previewJoinPort: (device: string, idx: number) => `Bekötni a(z) ${device} ${idx}. portjába érdemes, ott most semmi nincs.`,
       previewStorageBuild:
         'A tárhelyet a terv építi fel. Ez lemezeket töröl — ezt a lépést csak kézzel, a gép mellett lehet elvégezni, és előtte pontosan megmutatjuk, melyik lemezről van szó.',
       previewStorageExisting: (store: string) =>
@@ -402,6 +459,10 @@ export const hu = {
     ssh: ['SSH', 'műveletek'],
     kb: ['Tudástár'],
     settings: ['Beállítások'],
+    advanced: ['Haladó', 'eszközök'],
+    simple: ['Egyszerű', 'nézet'],
+    advancedHint: 'A szakértői eszközök (felmérés, tervező, SSH, javaslatok, tudástár) megjelenítése',
+    simpleHint: 'Csak a vezetett út, az áttekintés, a topológia és a mentés látszik',
     label: 'Fő navigáció',
   },
 
@@ -1901,6 +1962,62 @@ export const hu = {
       verify: (name: string, where: string) => [
         `${name} szolgáltatás elindult és fut.`,
         `Elérhető innen: ${where}`,
+      ],
+    },
+    join: {
+      portTitle: 'A szerver bekötése',
+      portDetail: (device: string, idx: number) =>
+        `A felmérés szerint a(z) ${device} ${idx}. portján most semmi nem világít, ide jó lesz. Ha mégis foglalt (például egy kikapcsolt gép van rajta), bármelyik másik szabad port is megfelel, csak az ne, amelyik a switchet a routerhez köti.`,
+      portDetailAny:
+        'A felmérés nem talált szabad portot. Bármelyik switchport jó, amelyiken most nincs semmi, csak az ne, amelyik a switchet a routerhez köti.',
+      portLabel: 'Kábel és port',
+      portBody: (device: string, idx: number, lan: string) =>
+        `Dugd a szerver hálózati kábelét ide: ${device}, ${idx}. port.\nUniFi → Devices → ${device} → Port Manager → ${idx}. port: a hálózat (Native VLAN / Network) legyen „${lan}”. Gyárilag ez így van, ilyenkor nincs teendő.`,
+      portBodyAny: (lan: string) =>
+        `Dugd a szerver hálózati kábelét egy szabad switchportba.\nUniFi → Devices → a switch → Port Manager → az a port: a hálózat (Native VLAN / Network) legyen „${lan}”. Gyárilag ez így van.`,
+      portVerify: ['A switch portja a szerver bekapcsolása után zölden világít, és a UniFi-ban a port „up”.'],
+      installTitle: 'A Proxmox telepítése ezzel a címmel',
+      installDetail:
+        'A Proxmox telepítője (USB-ről indítva) a végén a hálózatot kérdezi. Ide pontosan ezeket írd. A telepítő a kiválasztott lemezt teljesen letörli: azt a lemezt válaszd, amelyre a rendszer kerül, és ne azt, amelyen adat van.',
+      installLabel: 'A telepítő hálózati oldala',
+      installBody: (host: string, cidr: string, gateway: string) =>
+        `Hostname (FQDN): ${host}.home.arpa\nIP Address (CIDR): ${cidr}\nGateway: ${gateway}\nDNS Server: ${gateway}`,
+      installVerify: (address: string) => [
+        `Egy böngészőből megnyílik a https://${address}:8006 oldal (a tanúsítványra figyelmeztetni fog, ez ilyenkor rendben van).`,
+      ],
+      poolTitle: 'Hely a szerver címének a UniFi címosztásában',
+      poolDetail: (host: string, from: string, to: string) =>
+        `A UniFi most ${from} és ${to} között oszt címet, és a szerver címe (${host}) ebbe beleesik: egyszer odaadhatná egy telefonnak is. A tartomány eleje egy címmel a szerveré után kezdődjön. Senki nem veszíti el a kapcsolatát; akinek most ennél kisebb címe van, a következő megújításkor kap újat.`,
+      poolLabel: 'DHCP-tartomány',
+      poolBody: (lan: string, from: string, to: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Range\nKezdete: ${from}\nVége: ${to}`,
+      poolVerify: (host: string) => [`A UniFi címosztása már nem tartalmazza a ${host} címet.`],
+      poolUnknownTitle: 'A szerver címe ne legyen a UniFi címosztásában',
+      poolUnknownDetail: (host: string) =>
+        `Ez a felmérés még nem olvasta ki, mettől meddig oszt címet a UniFi. Nézd meg: ha a ${host} beleesik, a tartomány eleje egy címmel utána kezdődjön. Ha újra lefuttatod a felmérést, ezt a lépést pontos értékekkel kapod meg.`,
+      poolUnknownBody: (lan: string, host: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Range\nA ${host} ne essen a kezdete és a vége közé.`,
+      reserveTitle: (name: string) => `A(z) ${name} címének lefoglalása a UniFi-ban`,
+      reserveDetail:
+        'A szerver a saját címét magától használja. A UniFi-ban megnevezve és lefoglalva azonban a listában is a nevével látszik, és a UniFi akkor sem adja oda ezt a címet senkinek, ha később valaki kitágítja a címosztást.',
+      reserveLabel: 'Fix cím',
+      reserveBody: (name: string, host: string) =>
+        `UniFi → Client Devices → keresd meg a ${host} címet → Settings\nNév: ${name}\nFixed IP Address: bekapcsolva, ${host}`,
+      reserveVerify: (name: string) => [`A UniFi klienslistájában a szerver „${name}” néven, fix címmel szerepel.`],
+      guestsTitle: (n: number) => (n === 1 ? 'Fix cím a szerveren futó gépnek' : `Fix cím a szerveren futó ${n} gépnek`),
+      guestsDetail:
+        'A szerveren futó gépek a UniFi-tól kapnak címet. Ha lefoglalod nekik, mindig ugyanazon a címen lesznek elérhetők, és a nevükkel látszanak. Ha egy gépet nem találsz név szerint, a Proxmoxban a gép → Hardware → Network Device sorában látod a MAC-címét; a UniFi-ban arra is rá tudsz keresni.',
+      guestsBody: (name: string, vmid: number) =>
+        `UniFi → Client Devices → ${name} (a Proxmoxban ${vmid}) → Settings\nFixed IP Address: bekapcsolva, a mostani címét hagyd meg`,
+      guestsVerify: ['Minden gép fix címmel, a nevével szerepel a UniFi klienslistájában.'],
+      dnsTitle: 'A hálózat DNS-e az AdGuardra mutat',
+      dnsDetail:
+        'Az AdGuard csak akkor szűr, ha a gépek őt kérdezik. Ehhez a UniFi a címekkel együtt azt is kiosztja, hogy az AdGuard a DNS-szerver. A telefonok és gépek a következő újracsatlakozáskor veszik át; egy Wi-Fi ki-be kapcsolás elég.',
+      dnsLabel: 'DNS-szerver',
+      dnsBody: (lan: string, name: string) =>
+        `UniFi → Settings → Networks → ${lan} → DHCP Service Management → DNS Server: Manual\n1. DNS-szerver: a(z) ${name} fix címe (az előző lépésben foglaltad le)`,
+      dnsVerify: [
+        'Egy telefonon a Wi-Fi ki- és bekapcsolása után az AdGuard felületén megjelennek a telefon kérései.',
       ],
     },
     reviewVerify: ['A modul tartalma átnézve és elfogadva.'],

@@ -260,6 +260,13 @@ pub struct UnifiNetwork {
     pub purpose: String,
     pub enabled: bool,
     pub dhcp_enabled: bool,
+    /// The range the DHCP server hands out, as the controller stores it
+    /// ("192.168.1.6"). Empty where DHCP is off or the survey predates it —
+    /// the guided path then says it could not check, rather than guessing.
+    #[serde(default)]
+    pub dhcp_start: String,
+    #[serde(default)]
+    pub dhcp_stop: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -1050,6 +1057,8 @@ pub async fn collect(
                     purpose: as_str(n, "purpose"),
                     enabled: n.get("enabled").map_or(true, |v| v.as_bool().unwrap_or(true)),
                     dhcp_enabled: as_bool(n, "dhcpd_enabled"),
+                    dhcp_start: as_str(n, "dhcpd_start"),
+                    dhcp_stop: as_str(n, "dhcpd_stop"),
                 });
             }
             let vlans = snap.networks.iter().filter(|n| n.vlan.is_some()).count();
@@ -1191,6 +1200,14 @@ pub async fn collect(
 /// about somebody's estate — so each shape is pinned here.
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_network_saved_before_the_dhcp_range_still_parses() {
+        let old = r#"{"id":"a","name":"Default","vlan":null,"subnet":"192.168.1.1/24","purpose":"corporate","enabled":true,"dhcpEnabled":true}"#;
+        let n: super::UnifiNetwork = serde_json::from_str(old).expect("old network must still parse");
+        assert_eq!(n.dhcp_start, "");
+        assert_eq!(n.dhcp_stop, "");
+    }
+
     use super::*;
 
     fn device(body: &str) -> Value {

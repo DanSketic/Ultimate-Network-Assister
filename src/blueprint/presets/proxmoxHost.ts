@@ -64,6 +64,10 @@ const HU: HostText = {
       title: 'BIOS/UEFI-beállítások',
       summary: 'Virtualizáció, IOMMU és integrált GPU beállításai.',
     },
+    'unifi-prep': {
+      title: 'A UniFi-hálózat a szerver érkezése előtt',
+      summary: 'Melyik portra kerül, milyen címet kap, és hogy a UniFi ne ossza ki ugyanezt a címet másnak.',
+    },
     'pve-base': {
       title: 'Proxmox alaprendszer',
       summary: 'Verzióellenőrzés, repository, frissítés és alapeszközök.',
@@ -105,6 +109,10 @@ const HU: HostText = {
       title: 'Nextcloud',
       summary: 'Fájlmegosztás és naptár, külön adatlemezzel.',
     },
+    'unifi-finish': {
+      title: 'A UniFi-hálózat, amikor a szerver már fut',
+      summary: 'Fix cím a szervernek és a gépeinek, és ha van AdGuard, a hálózat DNS-e rá mutat.',
+    },
     backups: {
       title: 'Mentési feladat',
       summary: 'Ütemezett vzdump a vendéggépekről, megőrzéssel és igazolható fájlokkal.',
@@ -138,6 +146,11 @@ const HU: HostText = {
     },
     gatewayHostByte: { label: 'Az útválasztó utolsó oktettje' },
     hostByte: { label: 'A Proxmox utolsó oktettje' },
+    unifiLan: { label: 'A UniFi-hálózat, amelyre a szerver kerül' },
+    dhcpStart: { label: 'A UniFi címosztásának eleje (utolsó oktett, 0 = nem ismert)' },
+    dhcpStop: { label: 'A UniFi címosztásának vége (utolsó oktett, 0 = nem ismert)' },
+    serverSwitch: { label: 'A switch, amelyre a szerver kerül' },
+    serverPort: { label: 'A switch portja (0 = bármelyik szabad)' },
     trunkBridge: { label: 'Trunk bridge neve' },
     mgmtSeparateNic: {
       label: 'Külön management interfész',
@@ -234,6 +247,10 @@ const EN: HostText = {
       title: 'BIOS/UEFI settings',
       summary: 'Virtualisation, IOMMU and integrated GPU settings.',
     },
+    'unifi-prep': {
+      title: 'The UniFi network, before the server arrives',
+      summary: 'Which port it goes on, the address it gets, and that UniFi does not hand the same address to anything else.',
+    },
     'pve-base': {
       title: 'Proxmox base system',
       summary: 'Version check, repositories, updates and the basic tools.',
@@ -269,6 +286,10 @@ const EN: HostText = {
       summary: 'One Debian VM for the containerised services.',
     },
     nextcloud: { title: 'Nextcloud', summary: 'Files and calendars, with a separate data disk.' },
+    'unifi-finish': {
+      title: 'The UniFi network, once the server runs',
+      summary: 'Fixed addresses for the server and its machines, and the network’s DNS on AdGuard where there is one.',
+    },
     backups: {
       title: 'Backup job',
       summary: 'A scheduled vzdump over the guests, with retention and files you can point at.',
@@ -299,6 +320,11 @@ const EN: HostText = {
     },
     gatewayHostByte: { label: 'Router host octet' },
     hostByte: { label: 'Proxmox host octet' },
+    unifiLan: { label: 'The UniFi network the server joins' },
+    dhcpStart: { label: 'Start of the UniFi DHCP range (last octet, 0 = unknown)' },
+    dhcpStop: { label: 'End of the UniFi DHCP range (last octet, 0 = unknown)' },
+    serverSwitch: { label: 'The switch the server plugs into' },
+    serverPort: { label: 'Its port (0 = any free one)' },
     trunkBridge: { label: 'Trunk bridge name' },
     mgmtSeparateNic: {
       label: 'Separate management interface',
@@ -379,6 +405,9 @@ const MODULE_SHAPES: ModuleShape[] = [
 
   { id: 'physical', code: '4', group: 'server', targets: ['host'], risk: 'medium', minutes: 60, optional: true },
   { id: 'bios', code: '5', group: 'server', targets: ['host'], risk: 'medium', minutes: 20, optional: true },
+  // Only for a server joining a UniFi network that is otherwise left alone;
+  // the guided path switches both on, nothing else does.
+  { id: 'unifi-prep', code: '5a', group: 'network', targets: ['unifi'], risk: 'low', minutes: 15, optional: true, defaultOff: true },
   { id: 'pve-base', code: '6', group: 'server', targets: ['proxmox'], risk: 'low', minutes: 25, optional: false },
   { id: 'disk-validation', code: '7', group: 'server', targets: ['proxmox'], risk: 'medium', minutes: 40, optional: false, requires: ['pve-base'] },
   { id: 'storage', code: '8', group: 'server', targets: ['proxmox'], risk: 'high', minutes: 60, optional: false, requires: ['disk-validation'] },
@@ -396,6 +425,7 @@ const MODULE_SHAPES: ModuleShape[] = [
   { id: 'docker-host', code: '14', group: 'services', targets: ['proxmox', 'docker'], risk: 'medium', minutes: 45, optional: true, defaultOff: true, requires: ['vm-template'] },
   { id: 'nextcloud', code: '15', group: 'services', targets: ['proxmox', 'docker'], risk: 'medium', minutes: 60, optional: true, defaultOff: true, requires: ['docker-host'] },
 
+  { id: 'unifi-finish', code: '15a', group: 'network', targets: ['unifi'], risk: 'low', minutes: 15, optional: true, defaultOff: true },
   { id: 'backups', code: '16', group: 'ops', targets: ['proxmox'], risk: 'medium', minutes: 30, optional: false, requires: ['storage'] },
   { id: 'boot-order', code: '17', group: 'ops', targets: ['proxmox'], risk: 'low', minutes: 20, optional: false },
   { id: 'updates', code: '18', group: 'ops', targets: ['proxmox'], risk: 'medium', minutes: 30, optional: true },
@@ -415,6 +445,11 @@ const PARAM_SHAPES: ParamShape[] = [
   { id: 'gatewayHostByte', type: 'number', default: 1, min: 1, max: 254, group: 'host' },
   { id: 'hostByte', type: 'number', default: 10, min: 2, max: 254, group: 'host' },
 
+  { id: 'unifiLan', type: 'text', default: 'Default', group: 'network', moduleId: 'unifi-prep' },
+  { id: 'dhcpStart', type: 'number', default: 0, min: 0, max: 254, group: 'network', moduleId: 'unifi-prep' },
+  { id: 'dhcpStop', type: 'number', default: 0, min: 0, max: 254, group: 'network', moduleId: 'unifi-prep' },
+  { id: 'serverSwitch', type: 'text', default: '', group: 'network', moduleId: 'unifi-prep' },
+  { id: 'serverPort', type: 'number', default: 0, min: 0, max: 64, group: 'network', moduleId: 'unifi-prep' },
   { id: 'trunkBridge', type: 'text', default: 'vmbr1', group: 'network', moduleId: 'pve-bridges' },
   { id: 'mgmtSeparateNic', type: 'boolean', default: true, group: 'network', moduleId: 'pve-bridges' },
 
