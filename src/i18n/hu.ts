@@ -399,6 +399,55 @@ export const hu = {
         'A vezetett út kérdéseire adott válaszokból készült. A részletes nézetben minden értéke szerkeszthető.',
     },
 
+    joinAuto: {
+      title: 'Elvégezhetem helyetted',
+      lead: 'Előbb mentést készítek a vezérlőről, aztán megmutatom, pontosan mi változna. Csak a jóváhagyásod után írok, és egy kattintással visszavonható.',
+      prepare: 'Mutasd, mi változna',
+      preparing: 'Mentés és összevetés…',
+      changesTitle: 'Ez változna a UniFi-ban:',
+      apply: 'Jóváhagyom, mehet',
+      applying: 'Írás…',
+      done: 'Kész, a UniFi-ban be van állítva.',
+      failed: 'Nem sikerült végigvinni. Ami már kiíródott, visszavonható.',
+      undo: 'Visszavonás',
+      undone: 'Visszavonva: a UniFi-ban minden úgy van, mint előtte.',
+      already: 'A UniFi-ban már pontosan így van, nincs teendő.',
+      held: 'Ezt most nem írom ki:',
+      noController: 'Ehhez egy elfogadott tanúsítványú UniFi-kapcsolat kell. Add hozzá a Felmérés lapon.',
+      surveyAgain: 'Felmérés újra',
+      surveying: 'Felmérés…',
+      partial: 'A hiányzókat a következő felmérés után tudom beállítani.',
+      probeChecking: 'Megnézem, válaszol-e az AdGuard…',
+      probeDown: (host: string) =>
+        `Az AdGuard (${host}) nem válaszol az 53-as porton. Amíg nem válaszol, nem állítom rá a hálózatot, mert a következő címmegújításkor senkinek nem működne a névfeloldás. Indítsd el, és nézd meg újra.`,
+      probeRetry: 'Újra megnézem',
+      missing: {
+        noSurvey: 'Ehhez friss UniFi-felmérés kell.',
+        noLan: (lan: string) => `A felmérésben nincs „${lan}” nevű hálózat. Mérd fel újra, vagy állítsd be kézzel.`,
+        noPool: 'A felmérés nem olvasta ki a címosztás tartományát. Mérd fel újra.',
+        noRoom: 'A címosztásban nincs hely a szerver címe után. Ezt kézzel kell rendezni.',
+        serverUnseen: (host: string) =>
+          `A UniFi még nem látja a szervert a(z) ${host} címen. Kapcsold be, várj egy percet, és mérd fel újra.`,
+        noIds: 'Ez a felmérés még a régi változattal készült, és nem olvasta ki a kliensek azonosítóját. Mérd fel újra.',
+        noServerSurvey: 'A szerver nincs felmérve, ezért a gépeit csak név alapján keresem. Ha a szerverkapcsolat megvan, egy újabb felmérés pontosabb.',
+        guestUnseen: (name: string, vmid: number) =>
+          `A(z) ${name} (${vmid}) még nem látszik a UniFi-ban. Indítsd el, és mérd fel újra.`,
+        noAdguard: 'A tervben nincs AdGuard.',
+      },
+      field: {
+        dhcpd_start: 'A címosztás eleje',
+        dhcpd_stop: 'A címosztás vége',
+        dhcpd_dns_enabled: 'Saját DNS-szerver kiosztása',
+        dhcpd_dns_1: 'DNS-szerver',
+        name: 'Név',
+        use_fixedip: 'Fix cím',
+        fixed_ip: 'A fix cím',
+        network_id: 'Hálózat',
+      } as Record<string, string>,
+      on: 'be',
+      off: 'ki',
+      empty: '(üres)',
+    },
     walk: {
       progress: (done: number, total: number) => `${done} / ${total} lépés kész`,
       remaining: (hours: string) => `még nagyjából ${hours} óra`,
@@ -406,6 +455,8 @@ export const hu = {
       whoTitle: 'Ki csinálja',
       whereTitle: 'Hol',
       who: {
+        unifiApp:
+          'Ezt elvégezhetem helyetted a UniFi-ban: előbb mentést készítek, megmutatom, mi változik, és csak a jóváhagyásod után írok. Kézzel is megcsinálhatod a lenti értékekkel.',
         read: 'Ez olvasnivaló: nézd át, és ha rendben van, jelöld késznek.',
         applier:
           'Ezt ez az alkalmazás írja ki a vezérlőbe, a Hálózat lépésben, mentés és próbafuttatás után. Ha ott kihagytad, a részletes nézet Futtatás fülén ugyanezt megteheted — vagy a vezérlőben, a lenti értékekkel.',
@@ -2336,6 +2387,7 @@ export const hu = {
       'unifi.portconf': 'Port profil',
       'unifi.firewallzone': 'Tűzfalzóna',
       'unifi.firewallpolicy': 'Tűzfalszabály',
+      'unifi.client': 'Kliens fix címe',
     },
     /** Why the apply button is not available yet. */
     blocker: {
@@ -2360,6 +2412,10 @@ export const hu = {
         'Az átjáró által ténylegesen tartott szabálykészletet nem olvastuk ki, tehát itt semmit nem lehetne utólag igazolni. Adj SSH-elérést az átjáró profiljához, mérj fel újra, és a tiltó szabályok írhatóvá válnak.',
       unknownZone: (zone: string) =>
         `A betöltött szabálykészlet soha nem említette a(z) „${zone}” zónát, így nem lehet kiszámolni, mit zárna le ott egy szabály. Az ismeretlen nem ugyanaz, mint az ártalmatlan — ezen az alapon utasítjuk el.`,
+      vanished: (label: string) =>
+        `A(z) „${label}” már nincs meg a vezérlőn a felmérés óta. Mérd fel újra.`,
+      clientUnseen: (label: string) =>
+        `A(z) „${label}” nem szerepel a UniFi klienslistájában. A foglalás csak olyan gépre írható, amelyet a UniFi már látott: kapcsold be, és mérd fel újra.`,
       vpnServerNetwork: (name: string) =>
         `Ezt a tartományt az átjáró VPN-szervere már kiszolgálja, „${name}” néven. Az alkalmazás nem nyúl hozzá: az a hálózat a VPN-szerveré, és egy másik ugyanezen a tartományon ütközne vele.`,
     },

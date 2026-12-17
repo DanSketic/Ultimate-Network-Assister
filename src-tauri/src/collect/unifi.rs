@@ -267,6 +267,13 @@ pub struct UnifiNetwork {
     pub dhcp_start: String,
     #[serde(default)]
     pub dhcp_stop: String,
+    /// Whether the DHCP server hands out its own DNS servers rather than the
+    /// gateway, and the first of them. Read so that pointing the network at a
+    /// DNS filter can be compared against what is there, and undone.
+    #[serde(default)]
+    pub dhcp_dns_enabled: bool,
+    #[serde(default)]
+    pub dhcp_dns1: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -334,6 +341,19 @@ pub struct UnifiClient {
     pub switch_mac: String,
     #[serde(default)]
     pub switch_port: u64,
+    /// The controller's record of this client (`rest/user`), and what it holds
+    /// about it: the name someone gave it and whether its address is reserved.
+    /// The id is what a reservation is written to.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub use_fixedip: bool,
+    #[serde(default)]
+    pub fixed_ip: String,
+    #[serde(default)]
+    pub network_id: String,
 }
 
 const SOURCE: &str = "unifi";
@@ -1059,6 +1079,8 @@ pub async fn collect(
                     dhcp_enabled: as_bool(n, "dhcpd_enabled"),
                     dhcp_start: as_str(n, "dhcpd_start"),
                     dhcp_stop: as_str(n, "dhcpd_stop"),
+                    dhcp_dns_enabled: as_bool(n, "dhcpd_dns_enabled"),
+                    dhcp_dns1: as_str(n, "dhcpd_dns_1"),
                 });
             }
             let vlans = snap.networks.iter().filter(|n| n.vlan.is_some()).count();
@@ -1174,6 +1196,15 @@ pub async fn collect(
                     oui: as_str(c, "oui"),
                     switch_mac: as_str(c, "sw_mac"),
                     switch_port: as_u64(c, "sw_port"),
+                    // `user_id` where the release sends it; otherwise the
+                    // entry's own id, which is the same record.
+                    id: Some(as_str(c, "user_id"))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| as_str(c, "_id")),
+                    name: as_str(c, "name"),
+                    use_fixedip: as_bool(c, "use_fixedip"),
+                    fixed_ip: as_str(c, "fixed_ip"),
+                    network_id: as_str(c, "network_id"),
                 });
             }
             let unknown = snap.clients.iter().filter(|c| c.oui.is_empty()).count();
@@ -1206,6 +1237,17 @@ mod tests {
         let n: super::UnifiNetwork = serde_json::from_str(old).expect("old network must still parse");
         assert_eq!(n.dhcp_start, "");
         assert_eq!(n.dhcp_stop, "");
+        assert!(!n.dhcp_dns_enabled);
+        assert_eq!(n.dhcp_dns1, "");
+    }
+
+    #[test]
+    fn a_client_saved_before_reservations_were_read_still_parses() {
+        let old = r#"{"mac":"aa:bb","hostname":"pve","ip":"10.0.1.3","network":"Default","vlan":null,"wired":true,"apMac":"","oui":""}"#;
+        let c: super::UnifiClient = serde_json::from_str(old).expect("old client must still parse");
+        assert_eq!(c.id, "");
+        assert!(!c.use_fixedip);
+        assert_eq!(c.fixed_ip, "");
     }
 
     use super::*;

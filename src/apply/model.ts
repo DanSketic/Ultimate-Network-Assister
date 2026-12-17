@@ -32,6 +32,8 @@ import type { Dict } from '@/i18n';
 export type OperationKind =
   | 'unifi.network'
   | 'unifi.portconf'
+  /** A known client's name and address reservation; update only. */
+  | 'unifi.client'
   | 'unifi.firewallzone'
   | 'unifi.firewallpolicy';
 

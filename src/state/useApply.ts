@@ -5,6 +5,7 @@ import { parseLiveFirewall } from '@/survey/liveFirewall';
 import { dryRun, writableDiffs } from '@/apply/dryRun';
 import {
   gateBlockers,
+  type ApplyOperation,
   type ApplyGates,
   type ApplyRun,
   type DryRunReport,
@@ -69,8 +70,14 @@ export function useApply(input: {
   resolved: ResolvedBlueprint;
   snapshot: SurveySnapshot | null;
   profiles: Profile[];
+  /**
+   * A narrower set than the whole blueprint, for a single plan step. It goes
+   * through every gate the full set does. Must be memoised by the caller:
+   * a new array invalidates the review.
+   */
+  operations?: ApplyOperation[];
 }): ApplyApi {
-  const { resolved, snapshot, profiles } = input;
+  const { resolved, snapshot, profiles, operations: only } = input;
   const t = useT();
 
   const targets = useMemo(
@@ -88,8 +95,8 @@ export function useApply(input: {
   const selected = targets.find((p) => p.id === profileId) ?? targets[0] ?? null;
 
   const operations = useMemo(
-    () => compileOperations(resolved, snapshot?.unifi ?? null),
-    [resolved, snapshot],
+    () => only ?? compileOperations(resolved, snapshot?.unifi ?? null),
+    [only, resolved, snapshot],
   );
 
   /*

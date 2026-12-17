@@ -520,9 +520,12 @@ const BUILDERS: Record<string, StepBuilder> = {
    *
    * Everything the controller needs for it, said in the controller's own
    * screens and with the values filled in: which port, what to type into the
-   * installer, whether the DHCP range has to make room. Nothing here is
-   * written by the application — these are a handful of fields a person sets
-   * once, and the exact values are the part they could not have known.
+   * installer, whether the DHCP range has to make room. The range, the
+   * reservations and the DNS can also be written by the application from the
+   * guided path (`src/apply/join.ts`), through the same backup, dry run and
+   * undo as everything else; the text here is the by-hand route and the
+   * record of what that write does. The cable and the installer stay a
+   * person's job.
    */
   'unifi-prep': (r, p) => {
     const j = joinFacts(r);
@@ -1028,7 +1031,7 @@ function trunkBridge(r: ResolvedBlueprint): string {
  * module that introduced it and disappears with it.
  */
 /** What the UniFi steps of a joining server need, read from the blueprint. */
-function joinFacts(r: ResolvedBlueprint) {
+export function joinFacts(r: ResolvedBlueprint) {
   const params = r.blueprint.params;
   const num = (id: string, fallback: number) => {
     const n = Number(params[id]);
@@ -1341,7 +1344,7 @@ function service(r: ResolvedBlueprint, moduleId: string): string {
 }
 
 /** A hostname the far side will accept: letters, digits and dashes. */
-function slug(name: string): string {
+export function slug(name: string): string {
   return (
     name
       .normalize('NFD')

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { JOIN_AUTOMATED, joinJob, type JoinMissing } from '@/apply/join';
 import type { DryRunReport } from '@/apply/model';
 import { effectiveLevel } from '@/blueprint/automation';
 import {
@@ -35,7 +36,7 @@ import type { EstateApi } from '@/state/useEstate';
 import { usePlanRunner } from '@/state/usePlanRunner';
 import { useProgress, type ProgressApi } from '@/state/useProgress';
 import { checkReach } from '@/survey/client';
-import type { EndpointProbe, HostKeyProbe, Profile } from '@/survey/model';
+import type { EndpointProbe, HostKeyProbe, Profile, Reach, SurveySnapshot } from '@/survey/model';
 import { StepBody } from '../blueprint/PlanTab';
 import { Meter, Pill, ViewHeading } from '../ui';
 
@@ -311,6 +312,7 @@ function GuidedFlow({
       {step === 'steps' && guided ? (
         <Walk
           plan={plan}
+          resolved={resolved}
           progress={progress}
           estate={estate}
           surveyable={surveyable}
@@ -1001,6 +1003,7 @@ function NetworkCard({
  */
 function Walk({
   plan,
+  resolved,
   progress,
   estate,
   surveyable,
@@ -1011,6 +1014,7 @@ function Walk({
   onEditAnswers,
 }: {
   plan: Plan;
+  resolved: ResolvedBlueprint;
   progress: ProgressApi;
   estate: EstateApi;
   surveyable: string[];
@@ -1128,6 +1132,9 @@ function Walk({
           key={current.id}
           step={current}
           plan={plan}
+          resolved={resolved}
+          estate={estate}
+          surveyable={surveyable}
           progress={progress}
           runner={runner}
           stepTitles={stepTitles}
@@ -1223,6 +1230,9 @@ function Walk({
 function CurrentStep({
   step,
   plan,
+  resolved,
+  estate,
+  surveyable,
   progress,
   runner,
   stepTitles,
@@ -1238,6 +1248,9 @@ function CurrentStep({
 }: {
   step: PlanStep;
   plan: Plan;
+  resolved: ResolvedBlueprint;
+  estate: EstateApi;
+  surveyable: string[];
   progress: ProgressApi;
   runner: ReturnType<typeof usePlanRunner>;
   stepTitles: Map<string, string>;
@@ -1266,9 +1279,12 @@ function CurrentStep({
    * the controls below will then refuse.
    */
   const commands = step.actions.filter((a) => a.kind === 'command' && !a.destructive);
+  const automated = JOIN_AUTOMATED.has(step.id) && estate.supported;
   const who =
     step.actions.length === 0
       ? w.who.read
+      : automated
+        ? w.who.unifiApp
       : writtenByApplier(step)
         ? w.who.applier
         : step.actions.some((a) => a.destructive) || step.capability === 'manual'
@@ -1335,6 +1351,18 @@ function CurrentStep({
         </div>
       ) : null}
 
+      {automated ? (
+        <JoinRunner
+          step={step}
+          resolved={resolved}
+          estate={estate}
+          surveyable={surveyable}
+          progress={progress}
+          palette={palette}
+          accent={accent}
+        />
+      ) : null}
+
       <StepBody
         step={step}
         effective={effectiveLevel('auto', step.capability)}
@@ -1383,6 +1411,279 @@ function CurrentStep({
         )}
       </Actions>
     </Card>
+  );
+}
+
+/* ------------------------------------------------------- UniFi, done here */
+
+/** One line of a missing piece, in the words of the guided path. */
+function missingText(m: JoinMissing, x: ReturnType<typeof useT>['guided']['joinAuto']['missing']): string {
+  switch (m.code) {
+    case 'noSurvey':
+      return x.noSurvey;
+    case 'noLan':
+      return x.noLan(m.lan);
+    case 'noPool':
+      return x.noPool;
+    case 'noRoom':
+      return x.noRoom;
+    case 'serverUnseen':
+      return x.serverUnseen(m.host);
+    case 'noIds':
+      return x.noIds;
+    case 'noServerSurvey':
+      return x.noServerSurvey;
+    case 'guestUnseen':
+      return x.guestUnseen(m.name, m.vmid);
+    case 'noAdguard':
+      return x.noAdguard;
+  }
+}
+
+/** A field's value the way a person reads it: names for ids, on/off for flags. */
+function shownValue(
+  field: string,
+  value: unknown,
+  snapshot: SurveySnapshot | null,
+  a: ReturnType<typeof useT>['guided']['joinAuto'],
+): string {
+  if (typeof value === 'boolean') return value ? a.on : a.off;
+  if (value === undefined || value === null || value === '') return a.empty;
+  if (field === 'network_id') {
+    return snapshot?.unifi?.networks.find((n) => n.id === value)?.name ?? String(value);
+  }
+  return String(value);
+}
+
+/**
+ * A UniFi step of a joining server, done by the application.
+ *
+ * The same write path the network step uses, narrowed to this step's handful
+ * of fields: a backup, a dry run against what the survey read, the changes in
+ * plain words, and a write only on "yes" — with the undo next to the result.
+ * Nothing is ticked on anybody's behalf except what was measured: a dry run
+ * that finds it already so, or a write that went through.
+ */
+function JoinRunner({
+  step,
+  resolved,
+  estate,
+  surveyable,
+  progress,
+  palette,
+  accent,
+}: {
+  step: PlanStep;
+  resolved: ResolvedBlueprint;
+  estate: EstateApi;
+  surveyable: string[];
+  progress: ProgressApi;
+  palette: Palette;
+  accent: string;
+}) {
+  const t = useT();
+  const a = t.guided.joinAuto;
+  const job = useMemo(() => joinJob(step.id, resolved, estate.snapshot), [step.id, resolved, estate.snapshot]);
+  const apply = useApply({
+    resolved,
+    snapshot: estate.snapshot,
+    profiles: estate.profiles,
+    operations: job.operations,
+  });
+  const [reach, setReach] = useState<Reach | 'checking' | null>(null);
+  const [undone, setUndone] = useState(false);
+  const { mark, unmark, done } = progress;
+
+  const probeHost = job.probe?.host;
+  const probePort = job.probe?.port;
+  const checkProbe = useMemo(
+    () => () => {
+      if (!probeHost || !probePort) return;
+      setReach('checking');
+      checkReach(probeHost, probePort)
+        .then(setReach)
+        .catch((e: unknown) => setReach({ up: false, ms: 0, message: String(e) }));
+    },
+    [probeHost, probePort],
+  );
+  useEffect(() => {
+    checkProbe();
+  }, [checkProbe]);
+
+  // Measured, so ticked: nothing to write and nothing missing.
+  const report = apply.report;
+  const nothingToDo =
+    !!report && report.blockers.length === 0 && apply.writableCount === 0 && job.missing.length === 0;
+  useEffect(() => {
+    if (nothingToDo && !done.has(step.id)) mark(step, 'verified');
+  }, [nothingToDo, done, mark, step]);
+
+  // Written without a failure, and nothing left out: ticked as applied.
+  const run = apply.run;
+  const ranClean =
+    !!run && !run.abortedReason && run.entries.every((e) => e.outcome === 'applied') && job.missing.length === 0;
+  useEffect(() => {
+    if (ranClean && !done.has(step.id)) mark(step, 'applied');
+  }, [ranClean, done, mark, step]);
+
+  const rolledBack = !!run && run.entries.some((e) => e.outcome === 'rolled-back');
+  useEffect(() => {
+    if (rolledBack && !undone) {
+      setUndone(true);
+      unmark(step);
+    }
+  }, [rolledBack, undone, unmark, step]);
+
+  const busy = estate.running || apply.busy !== null;
+  const probeBlocks = !!job.probe && (reach === null || reach === 'checking' || !reach.up);
+
+  const surveyButton = (
+    <button
+      type="button"
+      className="btn-ghost"
+      disabled={busy || surveyable.length === 0}
+      onClick={() => void estate.run(surveyable)}
+    >
+      {estate.running ? a.surveying : a.surveyAgain}
+    </button>
+  );
+
+  let body: React.ReactNode;
+  if (apply.targets.length === 0) {
+    body = <Lead>{a.noController}</Lead>;
+  } else if (job.operations.length === 0) {
+    body = (
+      <>
+        {job.missing.map((m) => (
+          <Note key={JSON.stringify(m)} color={palette.warn}>
+            {missingText(m, a.missing)}
+          </Note>
+        ))}
+        <Actions>{surveyButton}</Actions>
+      </>
+    );
+  } else if (run) {
+    const failed = run.entries.some((e) => e.outcome === 'failed') || !!run.abortedReason;
+    const applied = run.entries.some((e) => e.outcome === 'applied');
+    body = (
+      <>
+        <Lead>{rolledBack ? a.undone : failed ? a.failed : a.done}</Lead>
+        {!rolledBack && job.missing.length > 0 ? <Note color={palette.warn}>{a.partial}</Note> : null}
+        <Actions>
+          {applied ? (
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => void apply.rollback()}>
+              {apply.busy ? apply.busy : a.undo}
+            </button>
+          ) : null}
+          {job.missing.length > 0 ? surveyButton : null}
+        </Actions>
+      </>
+    );
+  } else if (report && apply.gates.backup.ready) {
+    const writable = report.diffs.filter((d) => d.verdict === 'create' || d.verdict === 'update');
+    const refused = report.diffs.filter((d) => d.verdict === 'conflict');
+    body = (
+      <>
+        {nothingToDo || (writable.length === 0 && refused.length === 0) ? (
+          <Lead>{a.already}</Lead>
+        ) : null}
+        {writable.length > 0 ? (
+          <>
+            <div style={{ fontSize: 11.5, fontWeight: 500, margin: '4px 0 6px' }}>{a.changesTitle}</div>
+            {writable.map((d) => (
+              <div key={d.operation.id} style={{ fontSize: 11.5, lineHeight: 1.7, marginBottom: 6 }}>
+                <div style={{ fontWeight: 500 }}>{d.operation.label}</div>
+                {d.changes.map((c) => (
+                  <div key={c.field} className="mono" style={{ fontSize: 11, color: 'var(--text2)' }}>
+                    {a.field[c.field] ?? c.field}: {shownValue(c.field, c.from, estate.snapshot, a)} →{' '}
+                    {shownValue(c.field, c.to, estate.snapshot, a)}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </>
+        ) : null}
+        {refused.length > 0 ? (
+          <>
+            <div style={{ fontSize: 11.5, fontWeight: 500, margin: '8px 0 4px', color: palette.warn }}>{a.held}</div>
+            {refused.map((d) => (
+              <Note key={d.operation.id} color={palette.warn}>
+                {d.operation.label}: {d.blockedReason}
+              </Note>
+            ))}
+          </>
+        ) : null}
+        {job.missing.length > 0 ? (
+          <>
+            {job.missing.map((m) => (
+              <Note key={JSON.stringify(m)} color={palette.warn}>
+                {missingText(m, a.missing)}
+              </Note>
+            ))}
+          </>
+        ) : null}
+        <Actions>
+          {writable.length > 0 ? (
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={busy || report.blockers.length > 0 || probeBlocks}
+              style={vars({ '--btn-bg': accent })}
+              onClick={() => void apply.applyShown()}
+            >
+              {apply.busy ? a.applying : a.apply}
+            </button>
+          ) : null}
+          {job.missing.length > 0 || refused.length > 0 ? surveyButton : null}
+        </Actions>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {job.missing.map((m) => (
+          <Note key={JSON.stringify(m)} color={palette.warn}>
+            {missingText(m, a.missing)}
+          </Note>
+        ))}
+        <Actions>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy}
+            style={vars({ '--btn-bg': accent })}
+            onClick={() => void apply.prepare()}
+          >
+            {apply.busy ? a.preparing : a.prepare}
+          </button>
+        </Actions>
+      </>
+    );
+  }
+
+  return (
+    <div className="soft" style={{ padding: '12px 14px', marginBottom: 14, borderColor: tint(accent, '66') }}>
+      <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>{a.title}</div>
+      {!run && !report ? <Lead>{a.lead}</Lead> : null}
+      {job.probe && job.operations.length > 0 && !run ? (
+        reach === 'checking' || reach === null ? (
+          <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>{a.probeChecking}</div>
+        ) : !reach.up ? (
+          <div style={{ marginTop: 6 }}>
+            <Note color={palette.warn}>{a.probeDown(job.probe.host)}</Note>
+            <button type="button" className="link" style={{ fontSize: 11 }} onClick={checkProbe}>
+              {a.probeRetry}
+            </button>
+          </div>
+        ) : null
+      ) : null}
+      <div style={{ marginTop: 8 }}>{body}</div>
+      {apply.error ? (
+        <div className="pretty" style={{ fontSize: 11.5, color: palette.bad, marginTop: 8, lineHeight: 1.55 }}>
+          {apply.error}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

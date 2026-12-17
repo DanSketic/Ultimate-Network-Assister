@@ -392,6 +392,55 @@ export const en: Dict = {
         'Made from the answers given on the guided path. Every value can be edited in the detailed view.',
     },
 
+    joinAuto: {
+      title: 'I can do this for you',
+      lead: 'I take a backup of the controller first, then show you exactly what would change. Nothing is written until you say yes, and one click undoes it.',
+      prepare: 'Show me what would change',
+      preparing: 'Backing up and comparing…',
+      changesTitle: 'This would change in UniFi:',
+      apply: 'Yes, go ahead',
+      applying: 'Writing…',
+      done: 'Done, it is set in UniFi.',
+      failed: 'It could not be finished. Whatever was already written can be undone.',
+      undo: 'Undo',
+      undone: 'Undone: everything in UniFi is as it was before.',
+      already: 'UniFi already has exactly this; nothing to do.',
+      held: 'I will not write this now:',
+      noController: 'This needs a UniFi connection with an accepted certificate. Add one on the Survey page.',
+      surveyAgain: 'Survey again',
+      surveying: 'Surveying…',
+      partial: 'The missing ones I can set after the next survey.',
+      probeChecking: 'Checking whether AdGuard answers…',
+      probeDown: (host: string) =>
+        `AdGuard (${host}) does not answer on port 53. Until it does, I will not point the network at it: at the next lease renewal nobody would be able to resolve names. Start it, then check again.`,
+      probeRetry: 'Check again',
+      missing: {
+        noSurvey: 'This needs a fresh UniFi survey.',
+        noLan: (lan: string) => `The survey has no network called “${lan}”. Survey again, or set it by hand.`,
+        noPool: 'The survey did not read the DHCP range. Survey again.',
+        noRoom: 'The DHCP range has no room after the server’s address. That has to be settled by hand.',
+        serverUnseen: (host: string) =>
+          `UniFi does not see the server at ${host} yet. Switch it on, wait a minute, and survey again.`,
+        noIds: 'This survey was taken by an older version and did not read the client ids. Survey again.',
+        noServerSurvey: 'The server has not been surveyed, so its machines are looked up by name only. Once the server is connected, another survey is more precise.',
+        guestUnseen: (name: string, vmid: number) =>
+          `${name} (${vmid}) is not visible in UniFi yet. Start it and survey again.`,
+        noAdguard: 'The plan has no AdGuard.',
+      },
+      field: {
+        dhcpd_start: 'DHCP range start',
+        dhcpd_stop: 'DHCP range end',
+        dhcpd_dns_enabled: 'Hand out own DNS server',
+        dhcpd_dns_1: 'DNS server',
+        name: 'Name',
+        use_fixedip: 'Fixed address',
+        fixed_ip: 'The fixed address',
+        network_id: 'Network',
+      } as Record<string, string>,
+      on: 'on',
+      off: 'off',
+      empty: '(empty)',
+    },
     walk: {
       progress: (done: number, total: number) => `${done} of ${total} steps done`,
       remaining: (hours: string) => `about ${hours} hours to go`,
@@ -399,6 +448,8 @@ export const en: Dict = {
       whoTitle: 'Who does it',
       whereTitle: 'Where',
       who: {
+        unifiApp:
+          'I can do this for you in UniFi: I take a backup first, show you what changes, and write only once you say yes. You can also do it by hand with the values below.',
         read: 'This is reading: go through it, and mark it done if it is right.',
         applier:
           'This application writes it to the controller, in the Network step, after a backup and a dry run. If you skipped it there, the Run tab of the detailed view does the same — or set it in the controller with the values below.',
@@ -2285,6 +2336,7 @@ export const en: Dict = {
       'unifi.portconf': 'Port profile',
       'unifi.firewallzone': 'Firewall zone',
       'unifi.firewallpolicy': 'Firewall rule',
+      'unifi.client': 'Client reservation',
     },
     blocker: {
       noBackup: 'No recent site backup. It is required before writing.',
@@ -2308,6 +2360,10 @@ export const en: Dict = {
         'The ruleset the gateway actually holds was not read, so nothing here could be confirmed afterwards. Give the gateway profile SSH access and survey again, and rules that deny become writable.',
       unknownZone: (zone: string) =>
         `The loaded ruleset never mentioned the “${zone}” zone, so what a rule there would close cannot be worked out. Unknown is not the same as harmless, and this is refused on that ground.`,
+      vanished: (label: string) =>
+        `“${label}” is no longer on the controller since the survey. Survey again.`,
+      clientUnseen: (label: string) =>
+        `“${label}” is not in UniFi's client list. A reservation can only be written for a machine UniFi has already seen: switch it on and survey again.`,
       vpnServerNetwork: (name: string) =>
         `The gateway's VPN server already serves this range as the “${name}” network. The application leaves it alone: that network belongs to the VPN server, and a second one on the same range would clash with it.`,
     },

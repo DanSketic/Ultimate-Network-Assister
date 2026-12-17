@@ -11,6 +11,44 @@ at each stage rather than what was planned for it.
 
 ---
 
+## [1.15.0] — 2026-12-17
+
+### Added
+
+- **The UniFi steps of a joining server, done by the application.** On the
+  path that adds a server to the network you have, four steps can now be done
+  from the guided view instead of by hand in UniFi: narrowing the DHCP range
+  so it no longer covers the server's address, a fixed address and a name for
+  the server, the same for the machines running on it, and pointing the
+  network's DNS at AdGuard. Each goes the way the network write always has: a
+  controller backup first, then what would change in plain words, then a write
+  only once you say yes, with an undo next to the result. The step is ticked
+  only when the write went through or UniFi already had exactly that.
+
+  The values come from the survey, not from assumptions: the range as UniFi
+  holds it now, the server by the address it answers on, a machine by the MAC
+  its Proxmox configuration names. Where something is not there yet — the
+  server not switched on, a machine not started — the step says what is
+  missing and offers a new survey. The DNS change is offered only once AdGuard
+  answers on port 53, because pointing every lease at a DNS server that is not
+  listening would take name resolution away from the whole house.
+
+  The cable and the switch port, and the Proxmox installer, stay a person's
+  job: a wrong port write can cut the controller off with no way back from
+  inside the application, and the installer erases a disk.
+
+### Changed
+
+- **What the write path may touch.** A known client's name and address
+  reservation are now writable — update only, never created or deleted, and
+  only those four fields, enforced on the native side. On the network the
+  controller is reached through, a change is now allowed when it touches
+  nothing but the DHCP range and the DNS servers it hands out; anything else
+  there, re-addressing included, is still refused.
+- The survey now also reads each network's DHCP DNS setting and each client's
+  controller record (name and reservation). Surveys taken before still load;
+  the steps that need these ask for a new survey.
+
 ## [1.14.0] — 2026-12-16
 
 ### Added

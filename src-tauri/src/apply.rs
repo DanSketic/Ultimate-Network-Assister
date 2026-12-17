@@ -30,6 +30,10 @@ fn endpoint_for(kind: &str) -> Result<&'static str, String> {
         // device object, and on the wrong port it severs the controller's own
         // uplink — so it is deliberately absent from this list.
         "unifi.portconf" => Ok("rest/portconf"),
+        // A known client's record: its name and its address reservation. Only
+        // ever updated, never created or deleted, and only in the fields of
+        // `CLIENT_FIELDS` — see `check_operations`.
+        "unifi.client" => Ok("rest/user"),
         // The firewall kinds live under the v2 API, whose path this release
         // cannot know in advance; `resolve_endpoint` finds it by asking.
         "unifi.firewallzone" | "unifi.firewallpolicy" => Ok(""),
@@ -67,6 +71,7 @@ async fn resolve_endpoint(session: &Session, kind: &str, secret: &str) -> Result
     match kind {
         "unifi.network" => Ok(Api::V1("rest/networkconf".to_string())),
         "unifi.portconf" => Ok(Api::V1("rest/portconf".to_string())),
+        "unifi.client" => Ok(Api::V1("rest/user".to_string())),
         "unifi.firewallzone" | "unifi.firewallpolicy" => {
             let candidates: &[&str] = if kind == "unifi.firewallzone" {
                 &ZONE_PATHS
@@ -440,6 +445,58 @@ fn verify(applied: &Value, op: &WriteOp) -> Result<(), String> {
     Ok(())
 }
 
+/// What a client record may have written to it: a name and a reservation.
+///
+/// Nothing that decides whether the client may connect — blocking, a user
+/// group's bandwidth cap — is reachable from here. A reservation at the address
+/// a machine already has changes nothing about how it reaches anybody.
+const CLIENT_FIELDS: [&str; 4] = ["name", "use_fixedip", "fixed_ip", "network_id"];
+
+/// The gates every operation passes before anything is sent.
+///
+/// Separate from `apply` so the refusals can be tested without a controller.
+fn check_operations(ops: &[WriteOp]) -> Result<(), String> {
+    if ops.is_empty() {
+        return Err("nincs alkalmazandó művelet".to_string());
+    }
+    for op in ops {
+        endpoint_for(&op.kind)?;
+        if op.verdict != "create" && op.verdict != "update" {
+            return Err(format!(
+                "a(z) „{}” művelet állapota nem írható: {}",
+                op.label, op.verdict
+            ));
+        }
+        if op.verdict == "update" && op.existing_id.is_none() {
+            return Err(format!("„{}”: módosításhoz hiányzik az azonosító", op.label));
+        }
+        if op.kind == "unifi.client" {
+            // A client record is the controller's own, made when the machine
+            // first appeared. Creating one would invent a machine, and rolling
+            // that back would mean deleting a record this app did not make.
+            if op.verdict != "update" {
+                return Err(format!(
+                    "„{}”: kliensadat csak meglévő kliensen módosítható",
+                    op.label
+                ));
+            }
+            let stray = op
+                .managed_fields
+                .iter()
+                .chain(op.desired.keys())
+                .chain(op.create_only.keys())
+                .find(|f| !CLIENT_FIELDS.contains(&f.as_str()));
+            if let Some(field) = stray {
+                return Err(format!(
+                    "„{}”: a kliens „{field}” mezője nem írható",
+                    op.label
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub struct ApplyRequest<'a> {
     pub profile: &'a Profile,
     pub secret: &'a str,
@@ -464,21 +521,7 @@ pub async fn apply(session: &Session, req: ApplyRequest<'_>) -> Result<ApplyRun,
     if std::fs::metadata(backup).map(|m| m.len()).unwrap_or(0) == 0 {
         return Err("a mentés üres. Írás nem indulhat.".to_string());
     }
-    if req.operations.is_empty() {
-        return Err("nincs alkalmazandó művelet".to_string());
-    }
-    for op in &req.operations {
-        endpoint_for(&op.kind)?;
-        if op.verdict != "create" && op.verdict != "update" {
-            return Err(format!(
-                "a(z) „{}” művelet állapota nem írható: {}",
-                op.label, op.verdict
-            ));
-        }
-        if op.verdict == "update" && op.existing_id.is_none() {
-            return Err(format!("„{}”: módosításhoz hiányzik az azonosító", op.label));
-        }
-    }
+    check_operations(&req.operations)?;
 
     let mut run = ApplyRun {
         id: format!("apply-{}", now_iso()),
@@ -682,4 +725,56 @@ pub async fn rollback(session: &Session, secret: &str, run: &mut ApplyRun) -> Re
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn op(kind: &str, verdict: &str, fields: &[(&str, Value)]) -> WriteOp {
+        let mut desired = Map::new();
+        for (k, v) in fields {
+            desired.insert((*k).to_string(), v.clone());
+        }
+        WriteOp {
+            id: "op".to_string(),
+            kind: kind.to_string(),
+            label: "pve01".to_string(),
+            verdict: verdict.to_string(),
+            existing_id: Some("u1".to_string()),
+            managed_fields: desired.keys().cloned().collect(),
+            desired,
+            create_only: Map::new(),
+        }
+    }
+
+    #[test]
+    fn a_reservation_on_a_known_client_passes() {
+        let ok = op(
+            "unifi.client",
+            "update",
+            &[("name", json!("pve01")), ("use_fixedip", json!(true)), ("fixed_ip", json!("10.0.1.3"))],
+        );
+        assert!(check_operations(&[ok]).is_ok());
+    }
+
+    #[test]
+    fn a_client_is_never_created() {
+        let create = op("unifi.client", "create", &[("name", json!("x"))]);
+        assert!(check_operations(&[create]).is_err());
+    }
+
+    #[test]
+    fn a_client_field_outside_the_reservation_is_refused() {
+        let blocked = op("unifi.client", "update", &[("blocked", json!(true))]);
+        assert!(check_operations(&[blocked]).is_err());
+        let group = op("unifi.client", "update", &[("usergroup_id", json!("g"))]);
+        assert!(check_operations(&[group]).is_err());
+    }
+
+    #[test]
+    fn an_unknown_kind_is_still_refused() {
+        let device = op("unifi.device", "update", &[("port_overrides", json!([]))]);
+        assert!(check_operations(&[device]).is_err());
+    }
 }

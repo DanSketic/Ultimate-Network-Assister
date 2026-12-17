@@ -398,6 +398,9 @@ export interface UnifiNetwork {
    */
   dhcpStart?: string;
   dhcpStop?: string;
+  /** Whether DHCP hands out its own DNS servers, and the first one. */
+  dhcpDnsEnabled?: boolean;
+  dhcpDns1?: string;
 }
 
 /** A firewall zone and the networks in it. */
@@ -452,6 +455,15 @@ export interface UnifiClient {
    */
   switchMac: string;
   switchPort: number;
+  /**
+   * The controller's record of the client, which a reservation is written to,
+   * and what it holds. Absent from surveys taken before they were read.
+   */
+  id?: string;
+  name?: string;
+  useFixedip?: boolean;
+  fixedIp?: string;
+  networkId?: string;
 }
 
 /**
